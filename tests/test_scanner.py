@@ -1,7 +1,6 @@
 import ipaddress
 
 import pytest
-
 from scanner import is_local, parse_ports
 
 

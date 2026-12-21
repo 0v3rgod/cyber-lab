@@ -20,6 +20,7 @@ Exemplos:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -131,13 +132,15 @@ def coletar(linhas, janela_s: float = 300.0) -> dict[str, Estatisticas]:
     for linha in linhas:
         quando = parse_timestamp(linha, ano)
         # o formato syslog não tem ano: infere pelo último evento (virada de ano)
-        if quando is not None and CARIMBO.match(linha):
-            if ultimo is not None and (ultimo - quando) > timedelta(days=180):
-                ano += 1
-                try:
-                    quando = quando.replace(year=ano)
-                except ValueError:
-                    pass
+        if (
+            quando is not None
+            and CARIMBO.match(linha)
+            and ultimo is not None
+            and (ultimo - quando) > timedelta(days=180)
+        ):
+            ano += 1
+            with contextlib.suppress(ValueError):
+                quando = quando.replace(year=ano)
         if quando is not None:
             ultimo = quando
 
@@ -259,19 +262,17 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.arquivo == "-":
-        linhas = sys.stdin
-        origem = "stdin"
-    else:
-        try:
-            linhas = open(args.arquivo, encoding="utf-8", errors="replace")
-        except OSError as exc:
-            print(f"erro: {exc}", file=sys.stderr)
-            return 1
-        origem = args.arquivo
+        return _processar(sys.stdin, "stdin", args)
+    try:
+        with open(args.arquivo, encoding="utf-8", errors="replace") as linhas:
+            return _processar(linhas, args.arquivo, args)
+    except OSError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 1
 
+
+def _processar(linhas, origem: str, args: argparse.Namespace) -> int:
     stats = coletar(linhas, args.janela * 60)
-    if args.arquivo != "-":
-        linhas.close()
     alertas = avaliar(stats, args.limite, args.janela * 60)
 
     total_falhas = sum(st.falhas for st in stats.values())

@@ -50,7 +50,7 @@ class Config:
         self.redes_escopo()  # valida as redes na hora
 
     @classmethod
-    def carregar(cls, arquivo: str | Path | None = None) -> "Config":
+    def carregar(cls, arquivo: str | Path | None = None) -> Config:
         dados: dict = {}
         fontes = [PADRAO]
         if LOCAL.exists():

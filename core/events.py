@@ -102,7 +102,7 @@ class EventManager:
         return resultados
 
     @classmethod
-    def carregar(cls, arquivo: str | Path) -> "EventManager":
+    def carregar(cls, arquivo: str | Path) -> EventManager:
         caminho = Path(arquivo)
         gerenciador = cls(arquivo=caminho)
         if not caminho.is_file():

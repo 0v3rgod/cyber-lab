@@ -175,7 +175,7 @@ def test_engine_com_historico(tmp_path):
 
 
 def test_relatorio_json_e_html(tmp_path):
-    from core.reports import gerar_relatorio, renderizar_html
+    from core.reports import gerar_relatorio
 
     eventos = EventManager()
     eventos.emitir("alerta.forca_bruta", "log_monitor", "203.0.113.10", severidade="alerta", falhas=7)

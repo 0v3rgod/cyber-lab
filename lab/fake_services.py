@@ -4,6 +4,7 @@
 - 2222/tcp: banner de SSH falso
 - 8000/tcp: servidor HTTP simples
 """
+import contextlib
 import http.server
 import os
 import socket
@@ -22,11 +23,8 @@ def servir_ssh() -> None:
         srv.listen(10)
         while True:
             conn, _ = srv.accept()
-            with conn:
-                try:
-                    conn.sendall(BANNER)
-                except OSError:
-                    pass
+            with conn, contextlib.suppress(OSError):
+                conn.sendall(BANNER)
 
 
 def servir_http() -> None:
