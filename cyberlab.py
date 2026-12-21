@@ -25,6 +25,7 @@ from dashboard.app import criar_servidor as criar_dashboard
 from integrations.nmap.nmap_xml import importar as importar_nmap
 from integrations.notifications.ntfy import enviar as enviar_ntfy
 from integrations.suricata.eve import importar as importar_suricata
+from modules.attack_simulator.simulador import simular_conexao, simular_forca_bruta, simular_reconhecimento
 from modules.network_mapper.mapper import comparar, mapear
 from modules.siem import correlacionar_e_alertar
 
@@ -69,6 +70,11 @@ def main() -> int:
 
     p_dashboard = sub.add_parser("dashboard", help="serve o dashboard somente leitura em 127.0.0.1")
     p_dashboard.add_argument("--porta", type=int, default=None, help="porta (padrão: a da configuração)")
+
+    p_simular = sub.add_parser("simular", help="roda cenários controlados no laboratório")
+    p_simular.add_argument("--cenario", choices=["forca_bruta", "reconhecimento", "conexao", "todos"], default="todos")
+    p_simular.add_argument("--host", default="127.0.0.1")
+    p_simular.add_argument("--ports", default="2222,8000")
 
     args = parser.parse_args()
     config = Config.carregar()
@@ -191,6 +197,45 @@ def main() -> int:
             pass
         finally:
             servidor.server_close()
+        return 0
+
+    if args.comando == "simular":
+        try:
+            portas = parse_portas(args.ports)
+        except ValueError as exc:
+            parser.error(str(exc))
+        eventos = EventManager(config.resolver(config.eventos))
+        engine = Engine(config, eventos, historico=Historico(config.resolver(config.historico)))
+        cenarios = ["forca_bruta", "reconhecimento", "conexao"] if args.cenario == "todos" else [args.cenario]
+        for cenario in cenarios:
+            if cenario == "forca_bruta":
+                resultado = engine.executar("simulador", args.host, lambda ctx: simular_forca_bruta())
+                valores = [resultado.valor] if resultado.ok else []
+            elif cenario == "reconhecimento":
+                resultado = engine.executar(
+                    "simulador", args.host,
+                    lambda ctx: simular_reconhecimento(args.host, portas, config.timeout_padrao),
+                )
+                valores = [resultado.valor] if resultado.ok else []
+            else:
+                resultado = engine.executar(
+                    "simulador", args.host,
+                    lambda ctx: [simular_conexao(args.host, porta, config.timeout_padrao) for porta in portas],
+                )
+                valores = resultado.valor if resultado.ok else []
+            for item in valores:
+                marca = "detectado" if item.detectado else "não detectado"
+                print(f"{item.cenario:<14} {marca:<14} detector: {item.detector:<15} {item.detalhes}")
+                eventos.emitir(
+                    "simulador.cenario",
+                    "simulador",
+                    args.host,
+                    cenario=item.cenario,
+                    detectado=item.detectado,
+                    detector=item.detector,
+                )
+            if not resultado.ok:
+                print(f"{cenario}: falhou ({resultado.erro})")
         return 0
 
     caminho = config.resolver(args.arquivo or config.eventos)
