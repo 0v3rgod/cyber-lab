@@ -137,6 +137,9 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
+    if args.json:
+        # prepara o destino antes do scan: falha cedo, não depois de escanear
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
 
     print(f"alvo: {args.host} ({target}) | {len(ports)} portas | timeout {args.timeout}s")
     started = time.perf_counter()
