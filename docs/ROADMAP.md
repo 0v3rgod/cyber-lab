@@ -9,6 +9,22 @@ Objetivo: sair de uma coleção de scripts e virar uma ferramenta coerente com t
 Princípio central: **o núcleo vem antes da interface**. Dashboard, relatórios e integrações só
 entram depois que configuração, escopo, eventos e execução estiverem estáveis e testados.
 
+## Status (v0.2)
+
+| Etapa | Estado |
+|---|---|
+| 1. Núcleo e configuração | ✅ entregue |
+| 2. Event manager e correlação | ✅ entregue |
+| 3. Histórico e relatórios | ✅ entregue |
+| 4. Network Mapper | ✅ entregue |
+| 5. Integrações Nmap/Suricata | ✅ entregue (importação de arquivos) |
+| 6. Mini SIEM e alertas | ✅ entregue (ntfy com dry-run) |
+| 7. Dashboard web | ✅ entregue (somente leitura, 127.0.0.1) |
+| 8. Simulações e testes | ✅ entregue |
+
+As entregas são a versão inicial de cada etapa; os critérios de "pronto quando" indicam o que
+ainda pode evoluir.
+
 ## Arquitetura alvo
 
 ```
@@ -70,7 +86,7 @@ Regra de ouro: **nenhum módulo valida alvo por conta própria**. Tudo passa pel
 
 ## Etapas
 
-### Etapa 1 — Núcleo e configuração central (em andamento)
+### Etapa 1 — Núcleo e configuração central (concluída)
 
 Entregas:
 - `config/default.json` + `core/config.py` com precedência (default → local → env → arquivo)
@@ -146,7 +162,7 @@ Nada é reescrito de uma vez; cada script migra quando o módulo equivalente exi
 |---|---|---|
 | `offensive/scanner.py` | `modules/network_mapper/` (ou `modules/recon/`) | etapa 4 |
 | `offensive/fastscan/` | `modules/network_mapper/` | etapa 4 |
-| `defensive/logwatch.py` | `modules/log_monitor/` | etapa 6 |
+| `defensive/logwatch.py` | `modules/log_monitor/` | ✅ migrado (wrapper de compatibilidade) |
 | `defensive/harden.sh` | `modules/hardening/` | depois da 6 |
 | `defensive/suricata/` | `integrations/suricata/` | etapa 5 |
 | `lab/` | `lab/` (fica) | — |

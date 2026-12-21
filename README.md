@@ -187,9 +187,39 @@ python3 cyberlab.py eventos --tipo tarefa.fim
 
 - `core/config.py` lê `config/default.json` + `config/local.json` (não versionado)
 - `core/scope.py` é o único lugar que decide autorização de alvo
-- `core/events.py` grava eventos em JSONL (`out/eventos.jsonl`)
+- `core/events.py` grava eventos em JSONL com severidade e correlação (`out/eventos.jsonl`)
 - `core/log.py` log estruturado em JSON
-- `core/engine.py` executa tarefas com timeout, cancelamento e eventos
+- `core/engine.py` executa tarefas com timeout, cancelamento, eventos e histórico
+- `core/history.py` registra cada execução em `out/historico.jsonl`
+- `core/reports.py` gera relatórios JSON + HTML
+- `core/portas.py` parsing/validação de portas compartilhado
+
+Comandos disponíveis:
+
+| Comando | O que faz |
+|---|---|
+| `config` | mostra a configuração efetiva |
+| `escopo ALVO` | autorização de alvo (o único mecanismo de escopo) |
+| `eventos` | lista eventos JSONL |
+| `historico` | lista execuções registradas |
+| `relatorio` | gera relatório JSON + HTML em `out/relatorios/` |
+| `mapper --hosts --ports` | mapeia hosts, portas e serviços (compara com o mapa anterior) |
+| `importar nmap\|suricata ARQUIVO` | normaliza saídas externas em eventos |
+| `siem --ntfy URL [--enviar]` | correlaciona eventos e notifica (dry-run por padrão) |
+| `dashboard --porta` | dashboard somente leitura em `127.0.0.1` |
+| `simular --cenario` | força bruta, reconhecimento e conexão no lab |
+
+Exemplo de fluxo completo:
+
+```bash
+./lab/setup.sh
+python3 cyberlab.py simular                       # gera eventos de cenários
+python3 cyberlab.py importar suricata tests/fixtures/eve.json
+python3 cyberlab.py siem --ntfy https://ntfy.sh/meu-topico   # dry-run
+python3 cyberlab.py relatorio
+python3 cyberlab.py dashboard --porta 8081         # http://127.0.0.1:8081
+./lab/stop.sh
+```
 
 Os scripts em `offensive/` e `defensive/` seguem funcionando e migram para `modules/` nas
 próximas etapas.
