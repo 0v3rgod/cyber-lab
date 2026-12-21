@@ -52,5 +52,5 @@ jobs:
 
       - name: Pytest
         run: |
-          python3 -m pip install pytest
-          python3 -m pytest -q
+          python3 -m pip install pytest pytest-cov
+          python3 -m pytest -q --cov

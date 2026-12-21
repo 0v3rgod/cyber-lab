@@ -11,3 +11,11 @@ ignore = ["E501"]
 python_version = "3.10"
 ignore_missing_imports = true
 files = ["core", "modules", "integrations", "dashboard", "cyberlab.py"]
+
+[tool.coverage.run]
+source = ["core", "modules", "integrations", "dashboard"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
