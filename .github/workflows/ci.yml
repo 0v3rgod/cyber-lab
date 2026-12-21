@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Compilar o utilitário em C
+        run: make c
+
+      - name: Checar sintaxe Python
+        run: make python-check
+
+      - name: ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck defensive/harden.sh lab/setup.sh lab/stop.sh
+
+      - name: Go vet e testes
+        run: |
+          cd offensive/fastscan
+          go vet ./...
+          go test ./...
+
+      - name: Pytest
+        run: |
+          python3 -m pip install pytest
+          python3 -m pytest -q
