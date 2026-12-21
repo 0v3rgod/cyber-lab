@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<nmaprun scanner="nmap" args="nmap -sT -oX nmap.xml 127.0.0.1" start="1766000000">
+  <host starttime="1766000000" endtime="1766000002">
+    <status state="up" reason="conn-refused"/>
+    <address addr="127.0.0.1" addrtype="ipv4"/>
+    <hostnames>
+      <hostname name="localhost" type="user"/>
+    </hostnames>
+    <ports>
+      <port protocol="tcp" portid="2222">
+        <state state="open" reason="syn-ack"/>
+        <service name="ssh" product="OpenSSH" version="9.6lab"/>
+      </port>
+      <port protocol="tcp" portid="8000">
+        <state state="open" reason="syn-ack"/>
+        <service name="http" product="Python http.server"/>
+      </port>
+      <port protocol="tcp" portid="9999">
+        <state state="closed" reason="conn-refused"/>
+      </port>
+    </ports>
+  </host>
+</nmaprun>

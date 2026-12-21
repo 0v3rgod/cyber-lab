@@ -21,6 +21,8 @@ from core.history import Historico
 from core.portas import PORTAS_COMUNS, parse_portas
 from core.reports import gerar_relatorio
 from core.scope import ForaDeEscopo, verificar
+from integrations.nmap.nmap_xml import importar as importar_nmap
+from integrations.suricata.eve import importar as importar_suricata
 from modules.network_mapper.mapper import comparar, mapear
 
 
@@ -52,6 +54,10 @@ def main() -> int:
     p_mapper.add_argument("--hosts", default="127.0.0.1", help="hosts separados por vírgula")
     p_mapper.add_argument("--ports", default=None, help="portas: '22,80,443' ou '1-1024' (padrão: comuns + 2222)")
     p_mapper.add_argument("--salvar", default=None, help="arquivo do mapa (padrão: o da configuração)")
+
+    p_importar = sub.add_parser("importar", help="importa resultados de ferramentas externas")
+    p_importar.add_argument("origem", choices=["nmap", "suricata"])
+    p_importar.add_argument("arquivo")
 
     args = parser.parse_args()
     config = Config.carregar()
@@ -134,6 +140,16 @@ def main() -> int:
         if diferencas["novas_portas"]:
             print(f"novas portas: {diferencas['novas_portas']}")
         print(f"mapa salvo em {destino}")
+        return 0
+
+    if args.comando == "importar":
+        eventos = EventManager(config.resolver(config.eventos))
+        if args.origem == "nmap":
+            hosts = importar_nmap(args.arquivo, eventos)
+            print(f"{len(hosts)} host(s) importado(s) do nmap")
+        else:
+            alertas = importar_suricata(args.arquivo, eventos)
+            print(f"{len(alertas)} alerta(s) importado(s) do Suricata")
         return 0
 
     caminho = config.resolver(args.arquivo or config.eventos)
