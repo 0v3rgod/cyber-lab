@@ -225,15 +225,30 @@ python3 cyberlab.py dashboard --porta 8081         # http://127.0.0.1:8081
 Os scripts em `offensive/` e `defensive/` seguem funcionando e migram para `modules/` nas
 próximas etapas. Guia de aplicações: [docs/APLICACOES.md](docs/APLICACOES.md).
 
+### Dashboard e autenticação
+
+O dashboard é somente leitura e escuta apenas em `127.0.0.1`. Se você quiser protegê-lo
+(útil em máquina compartilhada), defina um token em `config/local.json` ou no ambiente:
+
+```bash
+export CYBERLAB_DASHBOARD_TOKEN=meu-segredo
+python3 cyberlab.py dashboard --porta 8081
+# acesse http://127.0.0.1:8081/?token=meu-segredo
+# ou use o header: Authorization: Bearer meu-segredo
+```
+
+Sem token, o acesso fica liberado para quem já está na própria máquina.
+
 ## Testes e CI
 
 ```bash
 make test     # pytest (se instalado) + go test
-make lint     # shellcheck + go vet + py_compile
+make cobertura  # pytest --cov (limite mínimo de 80% configurado)
+make lint     # shellcheck + go vet + ruff + mypy + compileall
 ```
 
 O GitHub Actions (`.github/workflows/ci.yml`) roda em cada push: gcc, `py_compile`,
-shellcheck, `go vet`, `go test` e pytest.
+shellcheck, `go vet`, `go test`, ruff, mypy e pytest com cobertura.
 
 ## Exercícios
 
