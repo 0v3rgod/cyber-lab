@@ -139,7 +139,15 @@ sudo suricata -c /etc/suricata/suricata.yaml -S defensive/suricata/cyber-lab.rul
 #   --set vars.address-groups.HOME_NET="[127.0.0.0/8]"
 ```
 
-Regras de brute-force SSH mais completas: [0v3rgod/suricata-ssh-bruteforce](https://github.com/0v3rgod/suricata-ssh-bruteforce).
+Se o `-i lo` falhar com `Frame size bigger than block size` (MTU 65536 da loopback),
+use replay de pcap:
+
+```bash
+make suricata-test   # captura com tcpdump, roda suricata -r e confere o sid no fast.log
+```
+
+Os SIDs ficam na faixa `1000101+` para não colidir com os do
+[suricata-ssh-bruteforce](https://github.com/0v3rgod/suricata-ssh-bruteforce) (`1000001+`).
 
 ### Laboratório
 
@@ -152,6 +160,8 @@ Regras de brute-force SSH mais completas: [0v3rgod/suricata-ssh-bruteforce](http
 ./lab/setup.sh    # sobe em background (PID em lab/.pids)
 ./lab/stop.sh     # derruba
 ```
+
+As portas podem ser trocadas com `LAB_SSH_PORT` e `LAB_HTTP_PORT` (útil em testes).
 
 ### portcheck (C)
 
