@@ -1,0 +1,15 @@
+Dec 21 03:12:44 lab-host sshd[2210]: Failed password for root from 203.0.113.10 port 52110 ssh2
+Dec 21 03:12:46 lab-host sshd[2212]: Invalid user admin from 203.0.113.10 port 52112
+Dec 21 03:12:47 lab-host sshd[2212]: Failed password for invalid user admin from 203.0.113.10 port 52112 ssh2
+Dec 21 03:12:52 lab-host sshd[2214]: Failed password for root from 203.0.113.10 port 52120 ssh2
+Dec 21 03:12:58 lab-host sshd[2216]: Failed password for root from 203.0.113.10 port 52124 ssh2
+Dec 21 03:13:03 lab-host sshd[2218]: Invalid user oracle from 203.0.113.10 port 52130
+Dec 21 03:13:04 lab-host sshd[2218]: Failed password for invalid user oracle from 203.0.113.10 port 52130 ssh2
+Dec 21 03:13:09 lab-host sshd[2220]: Failed password for root from 203.0.113.10 port 52136 ssh2
+Dec 21 03:13:15 lab-host sshd[2222]: Failed password for admin from 203.0.113.10 port 52140 ssh2
+Dec 21 03:20:01 lab-host sshd[2230]: Failed password for taylor from 198.51.100.7 port 40000 ssh2
+Dec 21 03:20:09 lab-host sshd[2232]: Failed password for taylor from 198.51.100.7 port 40004 ssh2
+Dec 21 03:20:17 lab-host sshd[2234]: Failed password for taylor from 198.51.100.7 port 40008 ssh2
+Dec 21 03:21:15 lab-host sshd[2240]: Accepted password for taylor from 198.51.100.7 port 40022 ssh2
+Dec 21 09:00:02 lab-host sshd[3100]: Failed password for backup from 192.0.2.55 port 33333 ssh2
+Dec 21 09:01:30 lab-host sshd[3101]: Accepted publickey for taylor from 10.0.0.5 port 55555 ssh2
