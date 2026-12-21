@@ -28,6 +28,11 @@ jobs:
       - name: Checar sintaxe Python
         run: make python-check
 
+      - name: Ruff
+        run: |
+          python3 -m pip install ruff
+          ruff check .
+
       - name: ShellCheck
         run: |
           sudo apt-get update
