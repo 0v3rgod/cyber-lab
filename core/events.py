@@ -11,13 +11,21 @@ def agora() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+SEVERIDADES = ("info", "suspeito", "alerta")
+
+
 @dataclass
 class Evento:
     tipo: str
     modulo: str
     alvo: str = ""
+    severidade: str = "info"
     dados: dict = field(default_factory=dict)
     quando: str = field(default_factory=agora)
+
+
+def _ts(quando: str) -> datetime:
+    return datetime.fromisoformat(quando)
 
 
 class EventManager:
@@ -28,8 +36,18 @@ class EventManager:
         if self.arquivo:
             self.arquivo.parent.mkdir(parents=True, exist_ok=True)
 
-    def emitir(self, tipo: str, modulo: str, alvo: str = "", **dados) -> Evento:
-        evento = Evento(tipo=tipo, modulo=modulo, alvo=alvo, dados=dados)
+    def emitir(
+        self,
+        tipo: str,
+        modulo: str,
+        alvo: str = "",
+        severidade: str = "info",
+        quando: str | None = None,
+        **dados,
+    ) -> Evento:
+        if severidade not in SEVERIDADES:
+            raise ValueError(f"severidade inválida: {severidade!r} (use {SEVERIDADES})")
+        evento = Evento(tipo=tipo, modulo=modulo, alvo=alvo, severidade=severidade, dados=dados, quando=quando or agora())
         if self._guardar:
             self._eventos.append(evento)
         if self.arquivo:
@@ -51,13 +69,37 @@ class EventManager:
         ]
 
     def indicadores(self, alvo: str | None = None) -> dict[str, int]:
-        """Contagem por tipo de evento (base para correlação nas próximas etapas)."""
+        """Contagem por tipo de evento (base para correlação)."""
         contagem: dict[str, int] = {}
         for evento in self._eventos:
             if alvo is not None and evento.alvo != alvo:
                 continue
             contagem[evento.tipo] = contagem.get(evento.tipo, 0) + 1
         return contagem
+
+    def correlacionar(self, janela_s: float = 300.0) -> list[dict]:
+        """Alvos com >= 2 tipos distintos de evento suspeito dentro da janela."""
+        por_alvo: dict[str, list[Evento]] = {}
+        for evento in self._eventos:
+            if evento.severidade in ("suspeito", "alerta"):
+                por_alvo.setdefault(evento.alvo, []).append(evento)
+
+        resultados = []
+        for alvo, eventos in por_alvo.items():
+            eventos.sort(key=lambda e: e.quando)
+            inicio = 0
+            melhor_total = 0
+            melhores_tipos: list[str] = []
+            for fim, evento in enumerate(eventos):
+                while (_ts(evento.quando) - _ts(eventos[inicio].quando)).total_seconds() > janela_s:
+                    inicio += 1
+                tipos = sorted({e.tipo for e in eventos[inicio : fim + 1]})
+                if len(tipos) > len(melhores_tipos):
+                    melhores_tipos = tipos
+                    melhor_total = fim - inicio + 1
+            if len(melhores_tipos) >= 2:
+                resultados.append({"alvo": alvo, "tipos": melhores_tipos, "total": melhor_total})
+        return resultados
 
     @classmethod
     def carregar(cls, arquivo: str | Path) -> "EventManager":

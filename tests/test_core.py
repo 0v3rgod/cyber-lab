@@ -117,3 +117,33 @@ def test_log_json(tmp_path):
     assert linha["msg"] == "mensagem"
     assert linha["tarefa"] == "demo"
     assert linha["nivel"] == "INFO"
+
+
+def test_severidade_invalida():
+    with pytest.raises(ValueError):
+        EventManager().emitir("x", "m", severidade="grave")
+
+
+def test_correlacao_entre_tipos():
+    gerenciador = EventManager()
+    gerenciador.emitir("alerta.forca_bruta", "log_monitor", "203.0.113.10", severidade="alerta")
+    gerenciador.emitir("alerta.login_suspeito", "log_monitor", "203.0.113.10", severidade="alerta")
+    correlacionados = gerenciador.correlacionar()
+    assert len(correlacionados) == 1
+    assert correlacionados[0]["alvo"] == "203.0.113.10"
+    assert set(correlacionados[0]["tipos"]) == {"alerta.forca_bruta", "alerta.login_suspeito"}
+
+
+def test_correlacao_mesmo_tipo_nao_alerta():
+    gerenciador = EventManager()
+    for _ in range(3):
+        gerenciador.emitir("alerta.forca_bruta", "log_monitor", "203.0.113.10", severidade="alerta")
+    assert gerenciador.correlacionar() == []
+
+
+def test_correlacao_respeita_janela():
+    gerenciador = EventManager()
+    gerenciador.emitir("a", "m", "1.2.3.4", severidade="suspeito", quando="2026-01-01T10:00:00+00:00")
+    gerenciador.emitir("b", "m", "1.2.3.4", severidade="suspeito", quando="2026-01-01T10:10:00+00:00")
+    assert gerenciador.correlacionar(janela_s=300) == []
+    assert len(gerenciador.correlacionar(janela_s=3600)) == 1
