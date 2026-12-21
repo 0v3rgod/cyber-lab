@@ -22,6 +22,7 @@ lint:
 	@if command -v shellcheck >/dev/null 2>&1; then shellcheck defensive/harden.sh lab/setup.sh lab/stop.sh defensive/suricata/testar.sh; else echo "aviso: shellcheck não instalado; pulando"; fi
 	@if command -v go >/dev/null 2>&1; then cd offensive/fastscan && go vet ./...; else echo "aviso: go não encontrado; pulando go vet"; fi
 	@if command -v ruff >/dev/null 2>&1; then ruff check .; else echo "aviso: ruff não instalado; pulando"; fi
+	@if command -v mypy >/dev/null 2>&1; then mypy; else echo "aviso: mypy não instalado; pulando"; fi
 	$(MAKE) python-check
 
 lab-up:

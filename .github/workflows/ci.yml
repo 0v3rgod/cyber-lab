@@ -33,6 +33,11 @@ jobs:
           python3 -m pip install ruff
           ruff check .
 
+      - name: Mypy
+        run: |
+          python3 -m pip install mypy
+          mypy
+
       - name: ShellCheck
         run: |
           sudo apt-get update
