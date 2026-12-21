@@ -204,6 +204,7 @@ Comandos disponíveis:
 | `historico` | lista execuções registradas |
 | `relatorio` | gera relatório JSON + HTML em `out/relatorios/` |
 | `mapper --hosts --ports` | mapeia hosts, portas e serviços (compara com o mapa anterior) |
+| `avaliar --hosts --ports` | classifica riscos dos serviços (ou `--mapa arquivo.json`) |
 | `importar nmap\|suricata ARQUIVO` | normaliza saídas externas em eventos |
 | `siem --ntfy URL [--enviar]` | correlaciona eventos e notifica (dry-run por padrão) |
 | `dashboard --porta` | dashboard somente leitura em `127.0.0.1` |

@@ -15,7 +15,7 @@ import json
 import sys
 
 from core.config import Config
-from core.engine import Engine
+from core.engine import Contexto, Engine
 from core.events import EventManager
 from core.history import Historico
 from core.portas import PORTAS_COMUNS, parse_portas
@@ -28,6 +28,14 @@ from integrations.suricata.eve import importar as importar_suricata
 from modules.attack_simulator.simulador import simular_conexao, simular_forca_bruta, simular_reconhecimento
 from modules.network_mapper.mapper import comparar, mapear
 from modules.siem import correlacionar_e_alertar
+from modules.vulnerability.assessment import avaliar_mapa, emitir_achados, resumo
+
+
+def _tarefa_mapper(host: str, portas: list[int], config: Config, gerenciador: EventManager):
+    def tarefa(ctx: Contexto) -> dict:
+        return mapear([host], portas, timeout=config.timeout_padrao, workers=config.workers, eventos=gerenciador)
+
+    return tarefa
 
 
 def main() -> int:
@@ -76,6 +84,11 @@ def main() -> int:
     p_simular.add_argument("--host", default="127.0.0.1")
     p_simular.add_argument("--ports", default="2222,8000")
 
+    p_avaliar = sub.add_parser("avaliar", help="avalia riscos dos serviços encontrados")
+    p_avaliar.add_argument("--hosts", default="127.0.0.1")
+    p_avaliar.add_argument("--ports", default=None, help="portas: '22,80,443' ou '1-1024' (padrão: comuns + 2222)")
+    p_avaliar.add_argument("--mapa", default=None, help="usa um mapa salvo em JSON em vez de escanear")
+
     args = parser.parse_args()
     config = Config.carregar()
 
@@ -108,9 +121,9 @@ def main() -> int:
         return 0
 
     if args.comando == "relatorio":
-        eventos = EventManager.carregar(config.resolver(config.eventos)).eventos
+        lista_eventos = EventManager.carregar(config.resolver(config.eventos)).eventos
         execucoes = Historico(config.resolver(config.historico)).listar()
-        json_path, html_path = gerar_relatorio(args.titulo, eventos, execucoes, config.resolver(config.relatorios))
+        json_path, html_path = gerar_relatorio(args.titulo, lista_eventos, execucoes, config.resolver(config.relatorios))
         print(f"json: {json_path}")
         print(f"html: {html_path}")
         return 0
@@ -125,13 +138,7 @@ def main() -> int:
         engine = Engine(config, eventos, historico=Historico(config.resolver(config.historico)))
         mapa: dict = {}
         for host in hosts:
-            resultado = engine.executar(
-                "mapper",
-                host,
-                lambda ctx, h=host: mapear(
-                    [h], portas, timeout=config.timeout_padrao, workers=config.workers, eventos=eventos
-                ),
-            )
+            resultado = engine.executar("mapper", host, _tarefa_mapper(host, portas, config, eventos))
             if resultado.ok:
                 mapa.update(resultado.valor)
         destino = config.resolver(args.salvar or config.mapa)
@@ -238,13 +245,40 @@ def main() -> int:
                 print(f"{cenario}: falhou ({resultado.erro})")
         return 0
 
+    if args.comando == "avaliar":
+        eventos = EventManager(config.resolver(config.eventos))
+        if args.mapa:
+            caminho_mapa = config.resolver(args.mapa)
+            if not caminho_mapa.is_file():
+                parser.error(f"mapa não encontrado: {caminho_mapa}")
+            mapa = json.loads(caminho_mapa.read_text(encoding="utf-8"))
+        else:
+            try:
+                portas = parse_portas(args.ports) if args.ports else sorted(set(PORTAS_COMUNS) | {2222})
+            except ValueError as exc:
+                parser.error(str(exc))
+            hosts = [h.strip() for h in args.hosts.split(",") if h.strip()]
+            engine = Engine(config, eventos, historico=Historico(config.resolver(config.historico)))
+            mapa = {}
+            for host in hosts:
+                resultado = engine.executar("avaliador", host, _tarefa_mapper(host, portas, config, eventos))
+                if resultado.ok:
+                    mapa.update(resultado.valor)
+        achados = avaliar_mapa(mapa)
+        for achado in achados:
+            print(f"[{achado.severidade.upper():<7}] {achado.host}:{achado.porta:<5} {achado.titulo} -> {achado.recomendacao}")
+        emitir_achados(achados, eventos)
+        contagem = resumo(achados)
+        print(f"{contagem['alerta']} alerta(s), {contagem['suspeito']} suspeito(s), {contagem['info']} info")
+        return 0
+
     caminho = config.resolver(args.arquivo or config.eventos)
     gerenciador = EventManager.carregar(caminho)
-    eventos = gerenciador.filtrar(tipo=args.tipo, modulo=args.modulo)
-    if not eventos:
+    lista = gerenciador.filtrar(tipo=args.tipo, modulo=args.modulo)
+    if not lista:
         print(f"nenhum evento em {caminho}")
         return 0
-    for evento in eventos:
+    for evento in lista:
         linha = {"quando": evento.quando, "tipo": evento.tipo, "modulo": evento.modulo, "alvo": evento.alvo}
         linha.update(evento.dados)
         print(json.dumps(linha, ensure_ascii=False))
