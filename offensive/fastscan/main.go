@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -109,20 +110,26 @@ func alvoLocal(ip net.IP) bool {
 	return false
 }
 
-func checarAutorizacao(host string, autorizado bool) error {
-	if autorizado {
-		return nil
-	}
+// resolverAlvo resolve o host uma única vez (e valida a autorização).
+// Prefere IPv4, como o scanner.py.
+func resolverAlvo(host string, autorizado bool) (string, error) {
 	ips, err := net.LookupIP(host)
 	if err != nil {
-		return err
+		return "", fmt.Errorf("não foi possível resolver %s: %w", host, err)
 	}
-	for _, ip := range ips {
-		if !alvoLocal(ip) {
-			return fmt.Errorf("%s resolve para %s, que não é local/privado; use -autorizado somente com permissão", host, ip)
+	if !autorizado {
+		for _, ip := range ips {
+			if !alvoLocal(ip) {
+				return "", fmt.Errorf("%s resolve para %s, que não é local/privado; use -autorizado somente com permissão", host, ip)
+			}
 		}
 	}
-	return nil
+	for _, ip := range ips {
+		if ip.To4() != nil {
+			return ip.String(), nil
+		}
+	}
+	return ips[0].String(), nil
 }
 
 func scan(host string, port int, timeout time.Duration) (result, bool) {
@@ -161,12 +168,19 @@ func main() {
 		fmt.Fprintln(os.Stderr, "erro:", err)
 		os.Exit(2)
 	}
-	if err := checarAutorizacao(*host, *autorizado); err != nil {
+	if *jsonOut != "" {
+		if err := os.MkdirAll(filepath.Dir(*jsonOut), 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, "erro ao criar diretório do JSON:", err)
+			os.Exit(1)
+		}
+	}
+	target, err := resolverAlvo(*host, *autorizado)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "erro:", err)
 		os.Exit(2)
 	}
 
-	fmt.Printf("alvo: %s | %d portas | timeout %s | %d workers\n", *host, len(ports), *timeout, *workers)
+	fmt.Printf("alvo: %s (%s) | %d portas | timeout %s | %d workers\n", *host, target, len(ports), *timeout, *workers)
 	start := time.Now()
 
 	jobs := make(chan int)
@@ -178,7 +192,7 @@ func main() {
 		go func() {
 			defer wg.Done()
 			for port := range jobs {
-				if r, ok := scan(*host, port, *timeout); ok {
+				if r, ok := scan(target, port, *timeout); ok {
 					results <- r
 				}
 			}

@@ -57,3 +57,15 @@ func TestAlvoLocal(t *testing.T) {
 		}
 	}
 }
+
+func TestResolverAlvo(t *testing.T) {
+	if ip, err := resolverAlvo("127.0.0.1", false); err != nil || ip != "127.0.0.1" {
+		t.Fatalf("127.0.0.1: ip=%q err=%v", ip, err)
+	}
+	if _, err := resolverAlvo("8.8.8.8", false); err == nil {
+		t.Fatal("esperava recusa de IP público sem autorização")
+	}
+	if ip, err := resolverAlvo("8.8.8.8", true); err != nil || ip != "8.8.8.8" {
+		t.Fatalf("8.8.8.8 autorizado: ip=%q err=%v", ip, err)
+	}
+}
