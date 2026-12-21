@@ -10,9 +10,12 @@ Uso: python3 cyberlab.py dashboard --porta 8081
 """
 from __future__ import annotations
 
+import hmac
 import html
 import json
+import os
 import sys
+import urllib.parse
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -83,30 +86,53 @@ def pagina(eventos, execucoes) -> str:
 """
 
 
-def criar_servidor(host: str, porta: int, config: Config) -> ThreadingHTTPServer:
+def criar_servidor(host: str, porta: int, config: Config, token: str | None = None) -> ThreadingHTTPServer:
     eventos_path = config.resolver(config.eventos)
     historico_path = config.resolver(config.historico)
+    if token is None:
+        token = os.environ.get("CYBERLAB_DASHBOARD_TOKEN", config.dashboard_token)
 
     class Handler(BaseHTTPRequestHandler):
+        def _autorizado(self) -> bool:
+            if not token:
+                return True
+            cabecalho = self.headers.get("Authorization", "")
+            if cabecalho.startswith("Bearer ") and hmac.compare_digest(cabecalho[7:], token):
+                return True
+            parametros = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            enviado = (parametros.get("token") or [""])[0]
+            return bool(enviado) and hmac.compare_digest(enviado, token)
+
         def do_GET(self):  # noqa: N802 (nome exigido pela stdlib)
-            if self.path in ("/", "/index.html"):
+            if not self._autorizado():
+                self._responder(
+                    401,
+                    "text/plain; charset=utf-8",
+                    b"nao autorizado",
+                    {"WWW-Authenticate": 'Bearer realm="cyber-lab"'},
+                )
+                return
+            caminho = urllib.parse.urlparse(self.path).path
+            if caminho in ("/", "/index.html"):
                 eventos = EventManager.carregar(eventos_path).eventos[-50:]
                 execucoes = Historico(historico_path).listar(ultimas=20)
                 corpo = pagina(eventos, execucoes).encode("utf-8")
                 self._responder(200, "text/html; charset=utf-8", corpo)
-            elif self.path == "/api/eventos.json":
+            elif caminho == "/api/eventos.json":
                 dados = [asdict(e) for e in EventManager.carregar(eventos_path).eventos]
                 self._responder(200, "application/json; charset=utf-8", json.dumps(dados, ensure_ascii=False).encode("utf-8"))
-            elif self.path == "/api/historico.json":
+            elif caminho == "/api/historico.json":
                 dados = [asdict(x) for x in Historico(historico_path).listar()]
                 self._responder(200, "application/json; charset=utf-8", json.dumps(dados, ensure_ascii=False).encode("utf-8"))
             else:
                 self._responder(404, "text/plain; charset=utf-8", b"nao encontrado")
 
-        def _responder(self, codigo: int, tipo: str, corpo: bytes) -> None:
+        def _responder(self, codigo: int, tipo: str, corpo: bytes, cabecalhos: dict | None = None) -> None:
             self.send_response(codigo)
             self.send_header("Content-Type", tipo)
             self.send_header("Content-Length", str(len(corpo)))
+            for chave, valor in (cabecalhos or {}).items():
+                self.send_header(chave, valor)
             self.end_headers()
             self.wfile.write(corpo)
 

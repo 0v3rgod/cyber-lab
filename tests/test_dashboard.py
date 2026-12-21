@@ -58,3 +58,31 @@ def test_dashboard_api_eventos(dashboard):
 def test_dashboard_404(dashboard):
     with pytest.raises(urllib.error.HTTPError):
         urllib.request.urlopen(f"{dashboard}/nada", timeout=5)
+
+
+def test_dashboard_com_token(tmp_path):
+    config = Config()
+    config.eventos = str(tmp_path / "eventos.jsonl")
+    config.historico = str(tmp_path / "historico.jsonl")
+    servidor = criar_servidor("127.0.0.1", 0, config, token="segredo")
+    thread = threading.Thread(target=servidor.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{servidor.server_address[1]}"
+    try:
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(f"{base}/", timeout=5)
+        assert exc.value.code == 401
+
+        pedido = urllib.request.Request(f"{base}/", headers={"Authorization": "Bearer segredo"})
+        with urllib.request.urlopen(pedido, timeout=5) as resposta:
+            assert resposta.status == 200
+
+        with urllib.request.urlopen(f"{base}/api/eventos.json?token=segredo", timeout=5) as resposta:
+            assert resposta.status == 200
+
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(f"{base}/?token=errado", timeout=5)
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        thread.join(timeout=5)

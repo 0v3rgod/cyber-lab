@@ -19,5 +19,6 @@
   "historico": "out/historico.jsonl",
   "relatorios": "out/relatorios",
   "mapa": "out/mapa.json",
-  "dashboard_porta": 8081
+  "dashboard_porta": 8081,
+  "dashboard_token": ""
 }

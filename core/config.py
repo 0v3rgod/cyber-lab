@@ -45,6 +45,7 @@ class Config:
     relatorios: str = "out/relatorios"
     mapa: str = "out/mapa.json"
     dashboard_porta: int = 8081
+    dashboard_token: str = ""
 
     def __post_init__(self) -> None:
         self.redes_escopo()  # valida as redes na hora
