@@ -1,6 +1,7 @@
 // fastscan: scanner de portas TCP concorrente para laboratório.
 //
 // AVISO: use somente em máquinas suas ou com autorização por escrito.
+// Alvos fora de rede privada/loopback exigem -autorizado.
 //
 // Uso:
 //
@@ -20,10 +21,15 @@ import (
 	"time"
 )
 
+const portaMax = 65535
+
+var portasHTTP = map[int]bool{80: true, 8000: true, 8080: true}
+
 type result struct {
-	Port   int    `json:"port"`
-	State  string `json:"state"`
-	Banner string `json:"banner,omitempty"`
+	Port         int     `json:"port"`
+	State        string  `json:"state"`
+	Banner       string  `json:"banner,omitempty"`
+	Milliseconds float64 `json:"ms"`
 }
 
 func parsePorts(spec string) ([]int, error) {
@@ -37,8 +43,14 @@ func parsePorts(spec string) ([]int, error) {
 			limits := strings.SplitN(part, "-", 2)
 			start, err1 := strconv.Atoi(strings.TrimSpace(limits[0]))
 			end, err2 := strconv.Atoi(strings.TrimSpace(limits[1]))
-			if err1 != nil || err2 != nil || start > end {
-				return nil, fmt.Errorf("intervalo inválido: %s", part)
+			if err1 != nil || err2 != nil {
+				return nil, fmt.Errorf(`porta inválida: %q (use "22,80,443" ou "1-1024")`, part)
+			}
+			if start > end {
+				return nil, fmt.Errorf("intervalo invertido: %q (início maior que o fim)", part)
+			}
+			if start < 1 || end > portaMax {
+				return nil, fmt.Errorf("porta(s) fora da faixa 1-%d: %q", portaMax, part)
 			}
 			for p := start; p <= end; p++ {
 				seen[p] = true
@@ -46,22 +58,75 @@ func parsePorts(spec string) ([]int, error) {
 		} else {
 			p, err := strconv.Atoi(part)
 			if err != nil {
-				return nil, fmt.Errorf("porta inválida: %s", part)
+				return nil, fmt.Errorf(`porta inválida: %q (use "22,80,443" ou "1-1024")`, part)
+			}
+			if p < 1 || p > portaMax {
+				return nil, fmt.Errorf("porta fora da faixa 1-%d: %q", portaMax, part)
 			}
 			seen[p] = true
 		}
 	}
+	if len(seen) == 0 {
+		return nil, fmt.Errorf("nenhuma porta informada")
+	}
 	ports := make([]int, 0, len(seen))
 	for p := range seen {
-		if p > 0 && p <= 65535 {
-			ports = append(ports, p)
-		}
+		ports = append(ports, p)
 	}
 	sort.Ints(ports)
 	return ports, nil
 }
 
+// Redes tratadas como "do laboratório": RFC 1918, loopback, link-local,
+// CGNAT (Tailscale etc.) e os equivalentes IPv6. Lista explícita para dar
+// o mesmo resultado do scanner.py.
+var redesLocais = []*net.IPNet{
+	mustCIDR("10.0.0.0/8"),
+	mustCIDR("172.16.0.0/12"),
+	mustCIDR("192.168.0.0/16"),
+	mustCIDR("127.0.0.0/8"),
+	mustCIDR("169.254.0.0/16"),
+	mustCIDR("100.64.0.0/10"),
+	mustCIDR("::1/128"),
+	mustCIDR("fc00::/7"),
+	mustCIDR("fe80::/10"),
+}
+
+func mustCIDR(cidr string) *net.IPNet {
+	_, rede, err := net.ParseCIDR(cidr)
+	if err != nil {
+		panic(err)
+	}
+	return rede
+}
+
+func alvoLocal(ip net.IP) bool {
+	for _, rede := range redesLocais {
+		if rede.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func checarAutorizacao(host string, autorizado bool) error {
+	if autorizado {
+		return nil
+	}
+	ips, err := net.LookupIP(host)
+	if err != nil {
+		return err
+	}
+	for _, ip := range ips {
+		if !alvoLocal(ip) {
+			return fmt.Errorf("%s resolve para %s, que não é local/privado; use -autorizado somente com permissão", host, ip)
+		}
+	}
+	return nil
+}
+
 func scan(host string, port int, timeout time.Duration) (result, bool) {
+	inicio := time.Now()
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), timeout)
 	if err != nil {
 		return result{}, false
@@ -69,13 +134,17 @@ func scan(host string, port int, timeout time.Duration) (result, bool) {
 	defer conn.Close()
 
 	banner := ""
-	conn.SetReadDeadline(time.Now().Add(timeout))
+	conn.SetDeadline(time.Now().Add(timeout))
+	if portasHTTP[port] {
+		conn.Write([]byte("HEAD / HTTP/1.0\r\nHost: localhost\r\n\r\n"))
+	}
 	buf := make([]byte, 1024)
 	if n, err := conn.Read(buf); err == nil && n > 0 {
 		line := strings.SplitN(string(buf[:n]), "\n", 2)[0]
 		banner = strings.TrimSpace(line)
 	}
-	return result{Port: port, State: "aberto", Banner: banner}, true
+	ms := float64(time.Since(inicio).Microseconds()) / 1000
+	return result{Port: port, State: "aberto", Banner: banner, Milliseconds: ms}, true
 }
 
 func main() {
@@ -83,13 +152,18 @@ func main() {
 	portsSpec := flag.String("ports", "1-1024", `portas: "22,80,443" ou "1-1024"`)
 	timeout := flag.Duration("timeout", 500*time.Millisecond, "timeout por porta")
 	workers := flag.Int("workers", 200, "conexões simultâneas")
+	autorizado := flag.Bool("autorizado", false, "confirma autorização para alvo fora de rede privada/loopback")
 	jsonOut := flag.String("json", "", "salva o resultado em JSON")
 	flag.Parse()
 
 	ports, err := parsePorts(*portsSpec)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "erro:", err)
-		os.Exit(1)
+		os.Exit(2)
+	}
+	if err := checarAutorizacao(*host, *autorizado); err != nil {
+		fmt.Fprintln(os.Stderr, "erro:", err)
+		os.Exit(2)
 	}
 
 	fmt.Printf("alvo: %s | %d portas | timeout %s | %d workers\n", *host, len(ports), *timeout, *workers)
@@ -142,7 +216,7 @@ func main() {
 			"seconds": elapsed.Seconds(),
 		}
 		payload, _ := json.MarshalIndent(data, "", "  ")
-		if err := os.WriteFile(*jsonOut, payload, 0o644); err != nil {
+		if err := os.WriteFile(*jsonOut, append(payload, '\n'), 0o644); err != nil {
 			fmt.Fprintln(os.Stderr, "erro ao salvar JSON:", err)
 			os.Exit(1)
 		}
