@@ -1,6 +1,7 @@
-.PHONY: all c go python-check lab-up lab-down scan watch harden clean
+.PHONY: all c go python-check test lint lab-up lab-down scan watch harden clean
 
-all: c go
+all: c python-check
+	@if command -v go >/dev/null 2>&1; then $(MAKE) go; else echo "aviso: go não encontrado; pulando fastscan (instale com: sudo pacman -S go)"; fi
 
 c:
 	mkdir -p bin
@@ -12,6 +13,15 @@ go:
 
 python-check:
 	python3 -m py_compile offensive/scanner.py defensive/logwatch.py lab/fake_services.py
+
+test:
+	@if python3 -c "import pytest" 2>/dev/null; then python3 -m pytest -q; else echo "aviso: pytest não instalado; pulando testes Python (pip install pytest)"; fi
+	@if command -v go >/dev/null 2>&1; then cd offensive/fastscan && go test ./...; else echo "aviso: go não encontrado; pulando go test"; fi
+
+lint:
+	@if command -v shellcheck >/dev/null 2>&1; then shellcheck defensive/harden.sh lab/setup.sh lab/stop.sh; else echo "aviso: shellcheck não instalado; pulando"; fi
+	@if command -v go >/dev/null 2>&1; then cd offensive/fastscan && go vet ./...; else echo "aviso: go não encontrado; pulando go vet"; fi
+	$(MAKE) python-check
 
 lab-up:
 	./lab/setup.sh
@@ -30,5 +40,5 @@ harden:
 	./defensive/harden.sh
 
 clean:
-	rm -rf bin out
+	rm -rf bin out .pytest_cache
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
