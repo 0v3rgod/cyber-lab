@@ -32,7 +32,7 @@ if [[ $SOU_ROOT -eq 1 ]] && command -v sshd >/dev/null 2>&1 && sshd -T >/dev/nul
     info "porta efetiva do SSH: ${porta_ssh:-22}"
 else
     info "sem root: leitura aproximada dos arquivos (a efetiva exige 'sshd -T')"
-    arquivos=("$SSHD_CONFIG")
+    arquivos=()
     if [[ -d $SSHD_DIR ]]; then
         shopt -s nullglob
         for extra in "$SSHD_DIR"/*.conf; do
@@ -40,11 +40,17 @@ else
         done
         shopt -u nullglob
     fi
+    # Include costuma ficar no topo do sshd_config: o drop-in vence.
+    arquivos+=("$SSHD_CONFIG")
     primeiro_valor() {
-        local chave=$1 arq
+        local chave=$1 arq valor
         for arq in "${arquivos[@]}"; do
             [[ -f $arq ]] || continue
-            awk -v chave="$chave" 'tolower($1) == chave { print tolower($2); exit }' "$arq"
+            valor=$(awk -v chave="$chave" 'tolower($1) == chave { print tolower($2); exit }' "$arq")
+            if [[ -n $valor ]]; then
+                printf '%s' "$valor"
+                return
+            fi
         done
     }
     root_login=$(primeiro_valor permitrootlogin)
@@ -72,18 +78,32 @@ elif command -v ufw >/dev/null 2>&1; then
         aviso "ufw presente mas inativo"
     fi
 elif command -v nft >/dev/null 2>&1; then
-    regras=$(nft list ruleset 2>/dev/null | wc -l)
-    if (( regras > 1 )); then
-        ok "nftables com $regras linha(s) de regras"
+    regras=$(nft list ruleset 2>/dev/null)
+    politica_entrada=$(awk '
+        /hook input/ { dentro = 1 }
+        dentro && /policy/ {
+            linha = $0
+            sub(/.*policy[[:space:]]+/, "", linha)
+            sub(/[^a-z].*/, "", linha)
+            print linha
+            exit
+        }
+        dentro && /}/ { dentro = 0 }
+    ' <<< "$regras")
+    if [[ $politica_entrada == drop ]]; then
+        ok "nftables: política da entrada = drop"
+    elif [[ -n $politica_entrada ]]; then
+        aviso "nftables: política da entrada = $politica_entrada"
     else
-        aviso "nftables sem regras"
+        aviso "nftables: nenhuma chain de entrada com política definida"
     fi
 elif command -v iptables >/dev/null 2>&1; then
+    politica=$(iptables -S INPUT 2>/dev/null | awk '/^-P INPUT/ { print tolower($3) }')
     regras=$(iptables -S 2>/dev/null | grep -vc '^-P' || true)
-    if (( regras > 0 )); then
-        ok "iptables com $regras regra(s)"
+    if [[ $politica == drop ]]; then
+        ok "iptables: política da entrada = drop ($regras regra(s))"
     else
-        aviso "iptables sem regras além das políticas padrão"
+        aviso "iptables: política da entrada = ${politica:-desconhecida} ($regras regra(s))"
     fi
 else
     aviso "nenhum firewall conhecido encontrado (ufw/nftables/iptables)"
@@ -91,7 +111,19 @@ fi
 
 secao "Portas escutando"
 if command -v ss >/dev/null 2>&1; then
-    ss -tlnH 2>/dev/null | awk '{printf "  tcp  %s\n", $4}' | head -n 15
+    expostas=$(ss -tlnH 2>/dev/null | awk '$4 ~ /^(0\.0\.0\.0|\*|\[::\]):/ { print $4 }' | sort -u)
+    if [[ -n $expostas ]]; then
+        aviso "TCP escutando em todas as interfaces (exposta):"
+        while IFS= read -r linha; do
+            printf '  %s\n' "$linha"
+        done <<< "$expostas"
+    else
+        ok "nenhuma porta TCP escutando em 0.0.0.0/[::]"
+    fi
+    locais=$(ss -tlnH 2>/dev/null | awk '$4 !~ /^(0\.0\.0\.0|\*|\[::\]):/ { print $4 }' | sort -u | head -n 10)
+    if [[ -n $locais ]]; then
+        info "demais portas TCP (interface específica): $(paste -sd' ' - <<< "$locais")"
+    fi
     udp=$(ss -ulnH 2>/dev/null | wc -l)
     info "$udp endereço(s) UDP escutando (veja com: ss -uln)"
 else
