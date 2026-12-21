@@ -79,23 +79,22 @@ elif command -v ufw >/dev/null 2>&1; then
     fi
 elif command -v nft >/dev/null 2>&1; then
     regras=$(nft list ruleset 2>/dev/null)
-    politica_entrada=$(awk '
+    politicas=$(awk '
         /hook input/ { dentro = 1 }
         dentro && /policy/ {
             linha = $0
             sub(/.*policy[[:space:]]+/, "", linha)
             sub(/[^a-z].*/, "", linha)
             print linha
-            exit
         }
         dentro && /}/ { dentro = 0 }
-    ' <<< "$regras")
-    if [[ $politica_entrada == drop ]]; then
-        ok "nftables: política da entrada = drop"
-    elif [[ -n $politica_entrada ]]; then
-        aviso "nftables: política da entrada = $politica_entrada"
-    else
+    ' <<< "$regras" | sort -u)
+    if [[ -z $politicas ]]; then
         aviso "nftables: nenhuma chain de entrada com política definida"
+    elif grep -qx accept <<< "$politicas"; then
+        aviso "nftables: pior política da entrada = accept ($(paste -sd' ' - <<< "$politicas"))"
+    else
+        ok "nftables: políticas da entrada = $(paste -sd' ' - <<< "$politicas")"
     fi
 elif command -v iptables >/dev/null 2>&1; then
     politica=$(iptables -S INPUT 2>/dev/null | awk '/^-P INPUT/ { print tolower($3) }')
