@@ -22,8 +22,10 @@ from core.portas import PORTAS_COMUNS, parse_portas
 from core.reports import gerar_relatorio
 from core.scope import ForaDeEscopo, verificar
 from integrations.nmap.nmap_xml import importar as importar_nmap
+from integrations.notifications.ntfy import enviar as enviar_ntfy
 from integrations.suricata.eve import importar as importar_suricata
 from modules.network_mapper.mapper import comparar, mapear
+from modules.siem import correlacionar_e_alertar
 
 
 def main() -> int:
@@ -58,6 +60,11 @@ def main() -> int:
     p_importar = sub.add_parser("importar", help="importa resultados de ferramentas externas")
     p_importar.add_argument("origem", choices=["nmap", "suricata"])
     p_importar.add_argument("arquivo")
+
+    p_siem = sub.add_parser("siem", help="correlaciona eventos suspeitos e notifica (ntfy)")
+    p_siem.add_argument("--janela", type=float, default=5.0, help="janela de correlação em minutos (padrão: 5)")
+    p_siem.add_argument("--ntfy", default=None, help="URL do tópico ntfy, ex.: https://ntfy.sh/meu-topico")
+    p_siem.add_argument("--enviar", action="store_true", help="envia de verdade (padrão: dry-run)")
 
     args = parser.parse_args()
     config = Config.carregar()
@@ -150,6 +157,24 @@ def main() -> int:
         else:
             alertas = importar_suricata(args.arquivo, eventos)
             print(f"{len(alertas)} alerta(s) importado(s) do Suricata")
+        return 0
+
+    if args.comando == "siem":
+        eventos = EventManager.carregar(config.resolver(config.eventos))
+
+        def notificar(mensagem: str) -> None:
+            if not args.ntfy:
+                return
+            if not args.enviar:
+                print(f"[dry-run] POST {args.ntfy} -> {mensagem}")
+                return
+            print(f"ntfy: HTTP {enviar_ntfy(args.ntfy, mensagem)}")
+
+        correlacionados = correlacionar_e_alertar(eventos, args.janela * 60, notificar)
+        if not correlacionados:
+            print("nenhuma correlação encontrada")
+        for item in correlacionados:
+            print(f"alerta: {item['alvo']} -> {', '.join(item['tipos'])} ({item['total']} eventos)")
         return 0
 
     caminho = config.resolver(args.arquivo or config.eventos)
