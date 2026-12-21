@@ -3,7 +3,10 @@
 
 Lê um auth.log (arquivo ou stdin), agrupa eventos por IP e aponta:
 - força bruta: muitas falhas do mesmo IP dentro de uma janela de tempo;
-- login bem-sucedido vindo de IP que falhou várias vezes antes.
+- login bem-sucedido vindo de IP que falhou várias vezes na mesma janela.
+
+Aceita timestamps no formato syslog (Dec 21 03:12:44) e ISO 8601
+(2026-11-01T10:00:00+00:00, usado por rsyslog e Debian 12+).
 
 Padrões reconhecidos: Failed password/publickey, Invalid user,
 "maximum authentication attempts exceeded", "Connection closed by
@@ -11,7 +14,7 @@ authenticating user" e Accepted.
 
 Exemplos:
     python3 logwatch.py samples/auth.log
-    journalctl -u ssh --no-pager | python3 logwatch.py -
+    journalctl -u sshd --no-pager | python3 logwatch.py -
     python3 logwatch.py auth.log --limite 3 --janela 10 --json out/relatorio.json
 """
 from __future__ import annotations
@@ -22,7 +25,7 @@ import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PADROES = (
@@ -38,23 +41,40 @@ MESES = {
     "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,
 }
 CARIMBO = re.compile(r"^([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})")
+ISO_CARIMBO = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)")
 
 # falhas mínimas antes de tratar um login bem-sucedido como suspeito
 MINIMO_FALHAS_ANTES_DE_SUCESSO = 3
 
 
 def parse_timestamp(linha: str, ano: int) -> datetime | None:
+    """Extrai o timestamp do início da linha (syslog ou ISO 8601), sem timezone."""
     m = CARIMBO.match(linha)
-    if not m:
-        return None
-    mes_txt, dia, hora, minuto, segundo = m.groups()
-    mes = MESES.get(mes_txt)
-    if mes is None:
-        return None
-    try:
-        return datetime(ano, mes, int(dia), int(hora), int(minuto), int(segundo))
-    except ValueError:
-        return None
+    if m:
+        mes_txt, dia, hora, minuto, segundo = m.groups()
+        mes = MESES.get(mes_txt)
+        if mes is None:
+            return None
+        try:
+            return datetime(ano, mes, int(dia), int(hora), int(minuto), int(segundo))
+        except ValueError:
+            return None
+
+    m = ISO_CARIMBO.match(linha)
+    if m:
+        texto = m.group(1).replace(",", ".")
+        if texto.endswith("Z"):
+            texto = texto[:-1] + "+00:00"
+        elif re.search(r"[+-]\d{4}$", texto):
+            texto = texto[:-5] + texto[-5:-2] + ":" + texto[-2:]
+        try:
+            dt = datetime.fromisoformat(texto)
+        except ValueError:
+            return None
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        return dt
+    return None
 
 
 def tem_rajada(tempos: list[datetime], limite: int, janela_s: float) -> bool:
@@ -76,6 +96,7 @@ class Estatisticas:
     sucessos: int = 0
     excedidos: int = 0
     fechadas: int = 0
+    falhas_sem_tempo: int = 0
     usuarios: set[str] = field(default_factory=set)
     tempos_falha: list[datetime] = field(default_factory=list)
     sucesso_apos_falha: bool = False
@@ -88,13 +109,15 @@ def analisar(linhas, limite: int, janela_s: float = 300.0) -> tuple[dict[str, Es
 
     for linha in linhas:
         quando = parse_timestamp(linha, ano)
-        if quando is not None:
+        # o formato syslog não tem ano: infere pelo último evento (virada de ano)
+        if quando is not None and CARIMBO.match(linha):
             if ultimo is not None and (ultimo - quando) > timedelta(days=180):
                 ano += 1
                 try:
                     quando = quando.replace(year=ano)
                 except ValueError:
                     pass
+        if quando is not None:
             ultimo = quando
 
         for tipo, padrao in PADROES:
@@ -104,35 +127,51 @@ def analisar(linhas, limite: int, janela_s: float = 300.0) -> tuple[dict[str, Es
             usuario, ip = m.group(1), m.group(2)
             st = stats[ip]
             st.usuarios.add(usuario)
-            if tipo in ("falha", "excedido"):
+            if tipo == "falha":
                 st.falhas += 1
-                if tipo == "excedido":
-                    st.excedidos += 1
                 if quando is not None:
                     st.tempos_falha.append(quando)
+                else:
+                    st.falhas_sem_tempo += 1
+            elif tipo == "excedido":
+                # consequência das falhas anteriores: não soma como falha nova
+                st.excedidos += 1
             elif tipo == "invalido":
                 st.invalidos += 1
             elif tipo == "fechada":
                 st.fechadas += 1
             else:
                 st.sucessos += 1
-                if st.falhas >= MINIMO_FALHAS_ANTES_DE_SUCESSO:
+                if st.falhas >= MINIMO_FALHAS_ANTES_DE_SUCESSO and (
+                    st.falhas_sem_tempo
+                    or tem_rajada(st.tempos_falha, MINIMO_FALHAS_ANTES_DE_SUCESSO, janela_s)
+                ):
                     st.sucesso_apos_falha = True
             break
 
     alertas = []
     for ip, st in sorted(stats.items(), key=lambda item: item[1].falhas, reverse=True):
         if st.falhas >= limite:
-            # se todos os eventos têm timestamp, exige uma rajada dentro da janela
-            if len(st.tempos_falha) == st.falhas and not tem_rajada(st.tempos_falha, limite, janela_s):
+            # com timestamps completos, exige uma rajada dentro da janela
+            if st.falhas_sem_tempo == 0 and not tem_rajada(st.tempos_falha, limite, janela_s):
                 continue
+            nota = " por contagem total (há falhas sem timestamp)" if st.falhas_sem_tempo else ""
             usuarios = ", ".join(sorted(st.usuarios))
-            alertas.append(f"possível força bruta: {ip} ({st.falhas} falhas, usuários: {usuarios})")
+            alertas.append(f"possível força bruta{nota}: {ip} ({st.falhas} falhas, usuários: {usuarios})")
         if st.sucesso_apos_falha:
             alertas.append(
                 f"ATENÇÃO: login bem-sucedido de {ip} depois de "
-                f"{MINIMO_FALHAS_ANTES_DE_SUCESSO}+ falhas anteriores"
+                f"{MINIMO_FALHAS_ANTES_DE_SUCESSO}+ falhas na mesma janela"
             )
+
+    sem_tempo = sorted(ip for ip, st in stats.items() if st.falhas_sem_tempo)
+    if sem_tempo:
+        total = sum(stats[ip].falhas_sem_tempo for ip in sem_tempo)
+        alertas.insert(
+            0,
+            f"aviso: {total} falha(s) sem timestamp reconhecível ({', '.join(sem_tempo)}); "
+            "janela de tempo não aplicada a esses IPs",
+        )
     return stats, alertas
 
 
@@ -201,6 +240,7 @@ def main() -> int:
                     "sucessos": st.sucessos,
                     "excedidos": st.excedidos,
                     "fechadas": st.fechadas,
+                    "falhas_sem_timestamp": st.falhas_sem_tempo,
                     "usuarios": sorted(st.usuarios),
                 }
                 for ip, st in stats.items()
