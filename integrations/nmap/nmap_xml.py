@@ -23,11 +23,12 @@ def ler_xml(caminho: str | Path) -> list[dict]:
         portas = []
         for porta in host.findall("ports/port"):
             servico = porta.find("service")
+            estado = porta.find("state")
             portas.append(
                 {
                     "porta": int(porta.get("portid", "0")),
                     "protocolo": porta.get("protocol", ""),
-                    "estado": (porta.find("state").get("state") if porta.find("state") is not None else ""),
+                    "estado": estado.get("state", "") if estado is not None else "",
                     "servico": servico.get("name", "") if servico is not None else "",
                     "produto": servico.get("product", "") if servico is not None else "",
                     "versao": servico.get("version", "") if servico is not None else "",

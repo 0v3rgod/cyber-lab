@@ -11,6 +11,8 @@ SEVERIDADE_POR_NIVEL = {1: "alerta", 2: "alerta", 3: "suspeito"}
 
 
 def severidade(nivel: int | None) -> str:
+    if nivel is None:
+        return "info"
     return SEVERIDADE_POR_NIVEL.get(nivel, "info")
 
 

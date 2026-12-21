@@ -24,6 +24,9 @@ class FormatadorJSON(logging.Formatter):
         return json.dumps(base, ensure_ascii=False)
 
 
+_CONFIGURADOS: set[str] = set()
+
+
 def configurar(
     nome: str = "cyberlab",
     arquivo: str | Path | None = None,
@@ -32,7 +35,7 @@ def configurar(
 ) -> logging.Logger:
     """Configura (uma vez) e devolve o logger JSON do projeto."""
     logger = logging.getLogger(nome)
-    if getattr(logger, "_cyberlab_configurado", False):
+    if nome in _CONFIGURADOS:
         return logger
     logger.setLevel(nivel)
     logger.propagate = False
@@ -47,5 +50,5 @@ def configurar(
         arquivo_handler = logging.FileHandler(destino, encoding="utf-8")
         arquivo_handler.setFormatter(formatador)
         logger.addHandler(arquivo_handler)
-    logger._cyberlab_configurado = True
+    _CONFIGURADOS.add(nome)
     return logger
