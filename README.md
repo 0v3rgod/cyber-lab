@@ -73,17 +73,19 @@ go build -o ../../bin/fastscan .
 ```
 
 ```
-alvo: 127.0.0.1 | 2 portas | timeout 500ms | 200 workers
+$ ./bin/fastscan -host 127.0.0.1 -ports 2222,8000
+alvo: 127.0.0.1 (127.0.0.1) | 2 portas | timeout 500ms | 200 workers
    2222/tcp aberto  SSH-2.0-OpenSSH_9.6lab
    8000/tcp aberto  HTTP/1.0 200 OK
-2 porta(s) aberta(s) em 2ms
+2 porta(s) aberta(s) em 4ms
 ```
 
 ### logwatch (defensivo)
 
 ```bash
 python3 defensive/logwatch.py defensive/samples/auth.log
-journalctl -u ssh --no-pager | python3 defensive/logwatch.py -
+journalctl -u ssh  --no-pager | python3 defensive/logwatch.py -   # Debian/Ubuntu
+journalctl -u sshd --no-pager | python3 defensive/logwatch.py -   # Arch/Fedora
 python3 defensive/logwatch.py auth.log --limite 3 --janela 10 --json out/relatorio.json
 ```
 
@@ -93,10 +95,10 @@ mínimo de 3 falhas antes de suspeitar de um login bem-sucedido. Também conta
 
 ```
 $ python3 defensive/logwatch.py defensive/samples/auth.log
-log: defensive/samples/auth.log | 5 IP(s) | 18 falha(s) de login | limite: 5 em 5 min
+log: defensive/samples/auth.log | 5 IP(s) | 17 falha(s) de login | limite: 5 em 5 min
 
 IP                 falhas inválidos sucessos  usuários
-203.0.113.10            8         2        0  admin, oracle, root
+203.0.113.10            7         2        0  admin, oracle, root
 192.0.2.77              6         0        0  git
 198.51.100.7            3         0        1  taylor
 192.0.2.55              1         0        0  backup
@@ -106,11 +108,13 @@ IP                 falhas inválidos sucessos  usuários
 
 198.51.100.7: 1 conexão(ões) fechada(s) na pré-autenticação
 
-!! possível força bruta: 203.0.113.10 (8 falhas, usuários: admin, oracle, root)
-!! ATENÇÃO: login bem-sucedido de 198.51.100.7 depois de 3+ falhas anteriores
+!! possível força bruta: 203.0.113.10 (7 falhas, usuários: admin, oracle, root)
+!! ATENÇÃO: login bem-sucedido de 198.51.100.7 depois de 3+ falhas na mesma janela
 ```
 
 Note que `192.0.2.77` tem 6 falhas, mas espalhadas por dias: não vira alerta de força bruta.
+Aceita timestamp syslog e ISO 8601 (rsyslog/Debian 12+); falha sem timestamp gera aviso
+explícito em vez de desligar a janela em silêncio.
 
 ### harden.sh (defensivo)
 
@@ -126,10 +130,13 @@ atualizações (checkupdates/pacman, apt, dnf).
 ### Suricata
 
 `defensive/suricata/cyber-lab.rules` detecta o comportamento dos scanners deste repo
-(muitos SYNs em pouco tempo e banner grabbing HTTP):
+(muitos SYNs em pouco tempo e banner grabbing HTTP). As regras usam `any` no destino
+porque o `HOME_NET` padrão não inclui `127.0.0.1`:
 
 ```bash
 sudo suricata -c /etc/suricata/suricata.yaml -S defensive/suricata/cyber-lab.rules -i lo
+# alternativa com HOME_NET:
+#   --set vars.address-groups.HOME_NET="[127.0.0.0/8]"
 ```
 
 Regras de brute-force SSH mais completas: [0v3rgod/suricata-ssh-bruteforce](https://github.com/0v3rgod/suricata-ssh-bruteforce).

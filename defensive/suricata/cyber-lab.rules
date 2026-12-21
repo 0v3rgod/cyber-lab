@@ -2,10 +2,15 @@
 # Uso (em laboratório):
 #   sudo suricata -c /etc/suricata/suricata.yaml -S cyber-lab.rules -i lo
 #
+# O destino é "any" de propósito: o HOME_NET padrão (192.168/10/172.16) não
+# inclui 127.0.0.1, então -i lo nunca casaria com $HOME_NET. Se preferir
+# $HOME_NET, rode com:
+#   --set vars.address-groups.HOME_NET="[127.0.0.0/8]"
+#
 # Ideia: o scanner abre dezenas de conexões TCP em segundos; o IDS vê os SYNs.
 
 # Muitos SYNs do mesmo IP em pouco tempo = possível port scan.
-alert tcp any any -> $HOME_NET any (msg:"cyber-lab: possivel port scan (30 SYNs em 10s do mesmo IP)"; flags:S; threshold: type both, track by_src, count 30, seconds 10; classtype:attempted-recon; sid:1000001; rev:1;)
+alert tcp any any -> any any (msg:"cyber-lab: possivel port scan (30 SYNs em 10s do mesmo IP)"; flags:S; threshold: type both, track by_src, count 30, seconds 10; classtype:attempted-recon; sid:1000001; rev:1;)
 
 # Banner grabbing HTTP (HEAD /) do scanner.py e do fastscan.
-alert http any any -> $HOME_NET any (msg:"cyber-lab: possivel banner grab HTTP (HEAD /)"; http.method; content:"HEAD"; threshold: type limit, track by_src, count 1, seconds 60; classtype:network-scan; sid:1000002; rev:1;)
+alert http any any -> any any (msg:"cyber-lab: possivel banner grab HTTP (HEAD /)"; http.method; content:"HEAD"; threshold: type limit, track by_src, count 1, seconds 60; classtype:network-scan; sid:1000002; rev:1;)
