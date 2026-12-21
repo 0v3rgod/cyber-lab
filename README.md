@@ -1,11 +1,14 @@
 # cyber-lab
 
+![CI](https://github.com/0v3rgod/cyber-lab/actions/workflows/ci.yml/badge.svg)
+![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)
+
 Toolkit de segurança de rede para **laboratório próprio**: ferramentas ofensivas simples para
 testar seus alvos locais e ferramentas defensivas para enxergar o ataque do outro lado.
 
 > ⚠️ **Uso ético:** use apenas em máquinas suas ou com autorização por escrito.
-> Escanear sistemas sem permissão é crime. Tudo aqui foi feito para rodar contra
-> `127.0.0.1` ou a rede isolada do seu laboratório.
+> Escanear sistemas sem permissão é crime. Os scanners recusam alvos fora de redes
+> privadas/loopback a menos que você passe `--autorizado` (Python) ou `-autorizado` (Go).
 
 ## O que tem dentro
 
@@ -14,7 +17,8 @@ testar seus alvos locais e ferramentas defensivas para enxergar o ataque do outr
 | `offensive/scanner.py` | Python | scanner de portas TCP com threads, banner grabbing e saída JSON |
 | `offensive/fastscan/` | Go | o mesmo scanner, concorrente e rápido (worker pool) |
 | `defensive/logwatch.py` | Python | analisa logs do sshd e aponta força bruta / login suspeito |
-| `defensive/harden.sh` | Bash | checklist de hardening somente leitura (SSH, firewall, portas, contas) |
+| `defensive/harden.sh` | Bash | checklist de hardening somente leitura |
+| `defensive/suricata/` | Suricata | regras que detectam os próprios scanners |
 | `lab/` | Bash + Python | serviços falsos em `127.0.0.1` para treinar sem risco |
 | `shared/portcheck.c` | C | verificador de porta TCP mínimo, para estudar sockets |
 
@@ -22,7 +26,7 @@ testar seus alvos locais e ferramentas defensivas para enxergar o ataque do outr
 
 - Python 3.10+
 - GCC e Make (utilitário em C)
-- Go 1.22+ (opcional, só para o `fastscan`)
+- Go 1.22+ (opcional, só para o `fastscan`; `make all` avisa e segue sem ele)
 
 ## Uso rápido
 
@@ -31,6 +35,7 @@ make lab-up      # sobe serviços falsos em 127.0.0.1:2222 (SSH) e :8000 (HTTP)
 make scan        # escaneia as portas 1-10000 do próprio lab (JSON em out/)
 make watch       # analisa o log de exemplo e mostra alertas
 make harden      # roda o checklist defensivo
+make test        # pytest + go test (se instalados)
 make lab-down    # derruba o laboratório
 ```
 
@@ -44,7 +49,18 @@ python3 offensive/scanner.py 127.0.0.1 -p 1-10000 -w 200    # faixa inteira, 200
 python3 offensive/scanner.py 127.0.0.1 -p 22,2222,8000 --json out/scan.json
 ```
 
-Captura banner quando o serviço manda algo na conexão (e faz `HEAD /` nas portas HTTP conhecidas).
+Saída real com o laboratório no ar:
+
+```
+$ python3 offensive/scanner.py 127.0.0.1 -p 2222,8000
+alvo: 127.0.0.1 (127.0.0.1) | 2 portas | timeout 0.5s
+   2222/tcp aberto  SSH-2.0-OpenSSH_9.6lab
+   8000/tcp aberto  HTTP/1.0 200 OK
+2 porta(s) aberta(s) em 0.00s
+```
+
+Entradas inválidas (`abc`, `70000`, `100-50`) são recusadas com mensagem clara, e o `--json`
+cria o diretório de destino se ele não existir.
 
 ### fastscan (Go)
 
@@ -56,25 +72,67 @@ go build -o ../../bin/fastscan .
 ../../bin/fastscan -host 127.0.0.1 -ports 1-10000 -workers 500 -timeout 300ms
 ```
 
+```
+alvo: 127.0.0.1 | 2 portas | timeout 500ms | 200 workers
+   2222/tcp aberto  SSH-2.0-OpenSSH_9.6lab
+   8000/tcp aberto  HTTP/1.0 200 OK
+2 porta(s) aberta(s) em 2ms
+```
+
 ### logwatch (defensivo)
 
 ```bash
 python3 defensive/logwatch.py defensive/samples/auth.log
 journalctl -u ssh --no-pager | python3 defensive/logwatch.py -
-python3 defensive/logwatch.py auth.log --limite 3 --json out/relatorio.json
+python3 defensive/logwatch.py auth.log --limite 3 --janela 10 --json out/relatorio.json
 ```
 
-Agrupa eventos por IP, marca força bruta (muitas falhas) e avisa quando um IP consegue
-login depois de várias falhas.
+Agrupa eventos por IP com **janela deslizante** (padrão: 5 falhas em 5 minutos) e exige um
+mínimo de 3 falhas antes de suspeitar de um login bem-sucedido. Também conta
+`maximum authentication attempts exceeded` e conexões fechadas na pré-autenticação.
+
+```
+$ python3 defensive/logwatch.py defensive/samples/auth.log
+log: defensive/samples/auth.log | 5 IP(s) | 18 falha(s) de login | limite: 5 em 5 min
+
+IP                 falhas inválidos sucessos  usuários
+203.0.113.10            8         2        0  admin, oracle, root
+192.0.2.77              6         0        0  git
+198.51.100.7            3         0        1  taylor
+192.0.2.55              1         0        0  backup
+10.0.0.5                0         0        1  taylor
+
+203.0.113.10: 1 tentativa(s) excedida(s)
+
+198.51.100.7: 1 conexão(ões) fechada(s) na pré-autenticação
+
+!! possível força bruta: 203.0.113.10 (8 falhas, usuários: admin, oracle, root)
+!! ATENÇÃO: login bem-sucedido de 198.51.100.7 depois de 3+ falhas anteriores
+```
+
+Note que `192.0.2.77` tem 6 falhas, mas espalhadas por dias: não vira alerta de força bruta.
 
 ### harden.sh (defensivo)
 
-Somente leitura: nunca altera nada. Verifica SSH, firewall, portas escutando, contas com
-UID 0, arquivos world-writable em `/etc` e atualizações automáticas.
+Somente leitura: nunca altera nada. Com root lê a configuração efetiva do SSH com `sshd -T`;
+sem root faz leitura aproximada e avisa. Checa firewall (só com root), portas, contas com
+UID 0, senhas vazias (conta bloqueada com `!` é normal), world-writable em `/etc` e
+atualizações (checkupdates/pacman, apt, dnf).
 
 ```bash
-./defensive/harden.sh
+./defensive/harden.sh      # ou: sudo ./defensive/harden.sh para a leitura completa
 ```
+
+### Suricata
+
+`defensive/suricata/cyber-lab.rules` detecta o comportamento dos scanners deste repo
+(muitos SYNs em pouco tempo e banner grabbing HTTP):
+
+```bash
+sudo suricata -c /etc/suricata/suricata.yaml -S defensive/suricata/cyber-lab.rules -i lo
+```
+
+Regras de brute-force SSH mais completas: [0v3rgod/suricata-ssh-bruteforce](https://github.com/0v3rgod/suricata-ssh-bruteforce).
 
 ### Laboratório
 
@@ -96,24 +154,41 @@ make c
 ./bin/portcheck 127.0.0.1 9999   # exit 1 se fechada
 ```
 
+Percorre todos os endereços do `getaddrinfo`, então funciona mesmo quando `localhost`
+resolve para `::1` antes de `127.0.0.1`.
+
+## Testes e CI
+
+```bash
+make test     # pytest (se instalado) + go test
+make lint     # shellcheck + go vet + py_compile
+```
+
+O GitHub Actions (`.github/workflows/ci.yml`) roda em cada push: gcc, `py_compile`,
+shellcheck, `go vet`, `go test` e pytest.
+
 ## Exercícios
 
 1. Suba o lab e escaneie com o scanner Python: identifique as portas 2222 e 8000 e seus banners.
 2. Escaneie `1-65535` com o Python e com o Go e compare o tempo.
 3. Rode o logwatch no log de exemplo: qual IP fez mais tentativas? Houve login suspeito?
-4. Edite/crie um log maior e ajuste o `--limite` até silenciar um dos alertas.
+4. Ajuste `--limite` e `--janela` até silenciar um dos alertas.
 5. Rode o harden na sua máquina e corrija cada `[AVISO]` encontrado.
-6. Compile o portcheck e compare com `nc -zv 127.0.0.1 2222`.
+6. Suba o Suricata na `lo` e veja as regras dispararem enquanto roda o scanner.
+7. Compile o portcheck e compare com `nc -zv 127.0.0.1 2222`.
 
 ## Ideias de evolução
 
 - Exportar relatório HTML dos scans
-- Regras de Suricata para detectar o próprio scanner no tráfego
 - Enviar alertas do logwatch para Telegram/ntfy
 - Integrar com nmap para detecção de versão
-- Testes automatizados com pytest e `go test`
+- Ampliar as regras Suricata com HASSH (ver o repo suricata-ssh-bruteforce)
 
 ## Aviso
 
 Este é um projeto de estudo. As ferramentas são intencionalmente simples e não substituem
 nmap, Zeek, Suricata, Wazuh ou Lynis.
+
+## Licença
+
+MIT — veja [LICENSE](LICENSE).
