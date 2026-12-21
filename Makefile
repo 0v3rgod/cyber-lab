@@ -1,4 +1,4 @@
-.PHONY: all c go python-check test lint lab-up lab-down scan watch harden clean
+.PHONY: all c go python-check test lint lab-up lab-down scan watch harden suricata-test clean
 
 all: c python-check
 	@if command -v go >/dev/null 2>&1; then $(MAKE) go; else echo "aviso: go não encontrado; pulando fastscan (instale com: sudo pacman -S go)"; fi
@@ -19,7 +19,7 @@ test:
 	@if command -v go >/dev/null 2>&1; then cd offensive/fastscan && go test ./...; else echo "aviso: go não encontrado; pulando go test"; fi
 
 lint:
-	@if command -v shellcheck >/dev/null 2>&1; then shellcheck defensive/harden.sh lab/setup.sh lab/stop.sh; else echo "aviso: shellcheck não instalado; pulando"; fi
+	@if command -v shellcheck >/dev/null 2>&1; then shellcheck defensive/harden.sh lab/setup.sh lab/stop.sh defensive/suricata/testar.sh; else echo "aviso: shellcheck não instalado; pulando"; fi
 	@if command -v go >/dev/null 2>&1; then cd offensive/fastscan && go vet ./...; else echo "aviso: go não encontrado; pulando go vet"; fi
 	$(MAKE) python-check
 
@@ -38,6 +38,9 @@ watch:
 
 harden:
 	./defensive/harden.sh
+
+suricata-test:
+	./defensive/suricata/testar.sh
 
 clean:
 	rm -rf bin out .pytest_cache
