@@ -60,6 +60,17 @@ def test_sucesso_apos_falhas_espalhadas_nao_alerta():
     assert not any("bem-sucedido" in a for a in alertas)
 
 
+def test_sucesso_meses_depois_das_falhas_nao_alerta():
+    linhas = [
+        "2026-03-01T10:00:00+00:00 lab sshd[1]: Failed password for taylor from 198.51.100.7 port 1 ssh2",
+        "2026-03-01T10:00:30+00:00 lab sshd[1]: Failed password for taylor from 198.51.100.7 port 1 ssh2",
+        "2026-03-01T10:01:00+00:00 lab sshd[1]: Failed password for taylor from 198.51.100.7 port 1 ssh2",
+        "2026-12-01T10:00:00+00:00 lab sshd[2]: Accepted password for taylor from 198.51.100.7 port 2 ssh2",
+    ]
+    _, alertas = analisar(linhas, limite=5, janela_s=300)
+    assert not any("bem-sucedido" in a for a in alertas)
+
+
 def test_padroes_extras():
     linhas = [
         "Dec 21 03:00:00 lab sshd[3]: error: maximum authentication attempts exceeded for root from 203.0.113.50 port 1 ssh2 [preauth]",

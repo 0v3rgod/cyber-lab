@@ -89,6 +89,13 @@ def tem_rajada(tempos: list[datetime], limite: int, janela_s: float) -> bool:
     return False
 
 
+def falhas_dentro_da_janela(tempos: list[datetime], referencia: datetime | None, janela_s: float) -> int:
+    """Quantas falhas aconteceram entre janela_s antes da referência e ela."""
+    if referencia is None:
+        return len(tempos)
+    return sum(1 for t in tempos if 0 <= (referencia - t).total_seconds() <= janela_s)
+
+
 @dataclass
 class Estatisticas:
     falhas: int = 0
@@ -142,10 +149,8 @@ def analisar(linhas, limite: int, janela_s: float = 300.0) -> tuple[dict[str, Es
                 st.fechadas += 1
             else:
                 st.sucessos += 1
-                if st.falhas >= MINIMO_FALHAS_ANTES_DE_SUCESSO and (
-                    st.falhas_sem_tempo
-                    or tem_rajada(st.tempos_falha, MINIMO_FALHAS_ANTES_DE_SUCESSO, janela_s)
-                ):
+                na_janela = falhas_dentro_da_janela(st.tempos_falha, quando, janela_s) + st.falhas_sem_tempo
+                if na_janela >= MINIMO_FALHAS_ANTES_DE_SUCESSO:
                     st.sucesso_apos_falha = True
             break
 
