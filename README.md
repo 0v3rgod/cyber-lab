@@ -224,6 +224,7 @@ python3 cyberlab.py dashboard --porta 8081         # http://127.0.0.1:8081
 
 Os scripts em `offensive/` e `defensive/` seguem funcionando e migram para `modules/` nas
 próximas etapas. Guia de aplicações: [docs/APLICACOES.md](docs/APLICACOES.md).
+Exemplo de uso ponta a ponta: [docs/EXEMPLO.md](docs/EXEMPLO.md).
 
 ### Dashboard e autenticação
 
