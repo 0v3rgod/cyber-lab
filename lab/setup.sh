@@ -14,8 +14,8 @@ sleep 0.5
 
 if kill -0 "$(cat .pids)" 2>/dev/null; then
     echo "laboratório no ar:"
-    echo "  127.0.0.1:2222  ssh falso"
-    echo "  127.0.0.1:8000  http falso"
+    echo "  127.0.0.1:${LAB_SSH_PORT:-2222}  ssh falso"
+    echo "  127.0.0.1:${LAB_HTTP_PORT:-8000}  http falso"
     echo "pare com: ./stop.sh"
 else
     rm -f .pids

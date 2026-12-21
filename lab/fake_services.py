@@ -5,12 +5,13 @@
 - 8000/tcp: servidor HTTP simples
 """
 import http.server
+import os
 import socket
 import threading
 
 BIND = "127.0.0.1"
-SSH_PORT = 2222
-HTTP_PORT = 8000
+SSH_PORT = int(os.environ.get("LAB_SSH_PORT", "2222"))
+HTTP_PORT = int(os.environ.get("LAB_HTTP_PORT", "8000"))
 BANNER = b"SSH-2.0-OpenSSH_9.6lab\r\n"
 
 
