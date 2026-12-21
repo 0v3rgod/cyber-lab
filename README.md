@@ -174,6 +174,26 @@ make c
 Percorre todos os endereços do `getaddrinfo`, então funciona mesmo quando `localhost`
 resolve para `::1` antes de `127.0.0.1`.
 
+## Núcleo (`core/`)
+
+A Etapa 1 do [roadmap](docs/ROADMAP.md) centraliza configuração, escopo, eventos e execução:
+
+```bash
+python3 cyberlab.py config --json          # configuração efetiva
+python3 cyberlab.py escopo 127.0.0.1      # dentro do lab: ok
+python3 cyberlab.py escopo 8.8.8.8        # fora do lab: negado (exit 2)
+python3 cyberlab.py eventos --tipo tarefa.fim
+```
+
+- `core/config.py` lê `config/default.json` + `config/local.json` (não versionado)
+- `core/scope.py` é o único lugar que decide autorização de alvo
+- `core/events.py` grava eventos em JSONL (`out/eventos.jsonl`)
+- `core/log.py` log estruturado em JSON
+- `core/engine.py` executa tarefas com timeout, cancelamento e eventos
+
+Os scripts em `offensive/` e `defensive/` seguem funcionando e migram para `modules/` nas
+próximas etapas.
+
 ## Testes e CI
 
 ```bash
