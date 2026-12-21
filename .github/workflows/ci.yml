@@ -22,8 +22,8 @@ jobs:
         with:
           go-version: "1.22"
 
-      - name: Compilar o utilitário em C
-        run: make c
+      - name: Compilar C e Go
+        run: make c go
 
       - name: Checar sintaxe Python
         run: make python-check
@@ -32,7 +32,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y shellcheck
-          shellcheck defensive/harden.sh lab/setup.sh lab/stop.sh
+          shellcheck defensive/harden.sh lab/setup.sh lab/stop.sh defensive/suricata/testar.sh
 
       - name: Go vet e testes
         run: |
