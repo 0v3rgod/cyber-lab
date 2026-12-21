@@ -2,13 +2,17 @@
 """Análise de logs de autenticação (sshd) para laboratório.
 
 Lê um auth.log (arquivo ou stdin), agrupa eventos por IP e aponta:
-- força bruta (muitas falhas vindas do mesmo IP);
-- login bem-sucedido vindo de um IP que já falhou antes.
+- força bruta: muitas falhas do mesmo IP dentro de uma janela de tempo;
+- login bem-sucedido vindo de IP que falhou várias vezes antes.
+
+Padrões reconhecidos: Failed password/publickey, Invalid user,
+"maximum authentication attempts exceeded", "Connection closed by
+authenticating user" e Accepted.
 
 Exemplos:
     python3 logwatch.py samples/auth.log
     journalctl -u ssh --no-pager | python3 logwatch.py -
-    python3 logwatch.py auth.log --limite 3 --json out/relatorio.json
+    python3 logwatch.py auth.log --limite 3 --janela 10 --json out/relatorio.json
 """
 from __future__ import annotations
 
@@ -18,12 +22,51 @@ import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
 
 PADROES = (
-    ("falha", re.compile(r"Failed password for (?:invalid user )?(\S+) from (\S+)")),
+    ("falha", re.compile(r"Failed (?:password|publickey) for (?:invalid user )?(\S+) from (\S+)")),
     ("invalido", re.compile(r"Invalid user (\S+) from (\S+)")),
+    ("excedido", re.compile(r"maximum authentication attempts exceeded for (?:invalid user )?(\S+) from (\S+)")),
+    ("fechada", re.compile(r"Connection closed by authenticating user (\S+) (\S+)")),
     ("sucesso", re.compile(r"Accepted (?:password|publickey|keyboard-interactive) for (\S+) from (\S+)")),
 )
+
+MESES = {
+    "Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+    "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,
+}
+CARIMBO = re.compile(r"^([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})")
+
+# falhas mínimas antes de tratar um login bem-sucedido como suspeito
+MINIMO_FALHAS_ANTES_DE_SUCESSO = 3
+
+
+def parse_timestamp(linha: str, ano: int) -> datetime | None:
+    m = CARIMBO.match(linha)
+    if not m:
+        return None
+    mes_txt, dia, hora, minuto, segundo = m.groups()
+    mes = MESES.get(mes_txt)
+    if mes is None:
+        return None
+    try:
+        return datetime(ano, mes, int(dia), int(hora), int(minuto), int(segundo))
+    except ValueError:
+        return None
+
+
+def tem_rajada(tempos: list[datetime], limite: int, janela_s: float) -> bool:
+    """True se existir uma janela de janela_s segundos contendo >= limite eventos."""
+    tempos = sorted(tempos)
+    inicio = 0
+    for fim, t in enumerate(tempos):
+        while (t - tempos[inicio]).total_seconds() > janela_s:
+            inicio += 1
+        if fim - inicio + 1 >= limite:
+            return True
+    return False
 
 
 @dataclass
@@ -31,13 +74,29 @@ class Estatisticas:
     falhas: int = 0
     invalidos: int = 0
     sucessos: int = 0
+    excedidos: int = 0
+    fechadas: int = 0
     usuarios: set[str] = field(default_factory=set)
+    tempos_falha: list[datetime] = field(default_factory=list)
     sucesso_apos_falha: bool = False
 
 
-def analisar(linhas, limite: int) -> tuple[dict[str, Estatisticas], list[str]]:
+def analisar(linhas, limite: int, janela_s: float = 300.0) -> tuple[dict[str, Estatisticas], list[str]]:
     stats: dict[str, Estatisticas] = defaultdict(Estatisticas)
+    ano = datetime.now().year
+    ultimo: datetime | None = None
+
     for linha in linhas:
+        quando = parse_timestamp(linha, ano)
+        if quando is not None:
+            if ultimo is not None and (ultimo - quando) > timedelta(days=180):
+                ano += 1
+                try:
+                    quando = quando.replace(year=ano)
+                except ValueError:
+                    pass
+            ultimo = quando
+
         for tipo, padrao in PADROES:
             m = padrao.search(linha)
             if not m:
@@ -45,31 +104,50 @@ def analisar(linhas, limite: int) -> tuple[dict[str, Estatisticas], list[str]]:
             usuario, ip = m.group(1), m.group(2)
             st = stats[ip]
             st.usuarios.add(usuario)
-            if tipo == "falha":
+            if tipo in ("falha", "excedido"):
                 st.falhas += 1
+                if tipo == "excedido":
+                    st.excedidos += 1
+                if quando is not None:
+                    st.tempos_falha.append(quando)
             elif tipo == "invalido":
                 st.invalidos += 1
+            elif tipo == "fechada":
+                st.fechadas += 1
             else:
                 st.sucessos += 1
-                if st.falhas:
+                if st.falhas >= MINIMO_FALHAS_ANTES_DE_SUCESSO:
                     st.sucesso_apos_falha = True
             break
 
     alertas = []
     for ip, st in sorted(stats.items(), key=lambda item: item[1].falhas, reverse=True):
         if st.falhas >= limite:
+            # se todos os eventos têm timestamp, exige uma rajada dentro da janela
+            if len(st.tempos_falha) == st.falhas and not tem_rajada(st.tempos_falha, limite, janela_s):
+                continue
             usuarios = ", ".join(sorted(st.usuarios))
             alertas.append(f"possível força bruta: {ip} ({st.falhas} falhas, usuários: {usuarios})")
         if st.sucesso_apos_falha:
-            alertas.append(f"ATENÇÃO: login bem-sucedido de {ip} depois de falhas anteriores")
+            alertas.append(
+                f"ATENÇÃO: login bem-sucedido de {ip} depois de "
+                f"{MINIMO_FALHAS_ANTES_DE_SUCESSO}+ falhas anteriores"
+            )
     return stats, alertas
+
+
+def salvar_json(caminho: str, dados: dict) -> None:
+    destino = Path(caminho)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text(json.dumps(dados, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Analisa log de autenticação e aponta ataques.")
     parser.add_argument("arquivo", nargs="?", default="-", help='arquivo de log ou "-" para stdin')
     parser.add_argument("-l", "--limite", type=int, default=5, help="falhas por IP para alertar (padrão: 5)")
-    parser.add_argument("--json", metavar="ARQUIVO", help="salva o relatório em JSON")
+    parser.add_argument("-j", "--janela", type=float, default=5.0, help="janela em minutos para a rajada (padrão: 5)")
+    parser.add_argument("--json", metavar="ARQUIVO", help="salva o relatório em JSON (cria o diretório se preciso)")
     args = parser.parse_args()
 
     if args.arquivo == "-":
@@ -83,17 +161,26 @@ def main() -> int:
             return 1
         origem = args.arquivo
 
-    stats, alertas = analisar(linhas, args.limite)
+    stats, alertas = analisar(linhas, args.limite, args.janela * 60)
     if args.arquivo != "-":
         linhas.close()
 
     total_falhas = sum(st.falhas for st in stats.values())
-    print(f"log: {origem} | {len(stats)} IP(s) | {total_falhas} falha(s) de login | limite: {args.limite}")
+    print(f"log: {origem} | {len(stats)} IP(s) | {total_falhas} falha(s) de login | limite: {args.limite} em {args.janela:g} min")
     print()
     print(f"{'IP':<18} {'falhas':>6} {'inválidos':>9} {'sucessos':>8}  usuários")
     for ip, st in sorted(stats.items(), key=lambda item: item[1].falhas, reverse=True):
         usuarios = ", ".join(sorted(st.usuarios))[:40]
         print(f"{ip:<18} {st.falhas:>6} {st.invalidos:>9} {st.sucessos:>8}  {usuarios}")
+
+    extras = [(ip, st) for ip, st in stats.items() if st.excedidos or st.fechadas]
+    for ip, st in extras:
+        partes = []
+        if st.excedidos:
+            partes.append(f"{st.excedidos} tentativa(s) excedida(s)")
+        if st.fechadas:
+            partes.append(f"{st.fechadas} conexão(ões) fechada(s) na pré-autenticação")
+        print(f"\n{ip}: " + ", ".join(partes))
 
     if alertas:
         print()
@@ -106,19 +193,21 @@ def main() -> int:
         relatorio = {
             "origem": origem,
             "limite": args.limite,
+            "janela_min": args.janela,
             "ips": {
                 ip: {
                     "falhas": st.falhas,
                     "invalidos": st.invalidos,
                     "sucessos": st.sucessos,
+                    "excedidos": st.excedidos,
+                    "fechadas": st.fechadas,
                     "usuarios": sorted(st.usuarios),
                 }
                 for ip, st in stats.items()
             },
             "alertas": alertas,
         }
-        with open(args.json, "w", encoding="utf-8") as fh:
-            json.dump(relatorio, fh, ensure_ascii=False, indent=2)
+        salvar_json(args.json, relatorio)
         print(f"relatório salvo em {args.json}")
     return 0
 

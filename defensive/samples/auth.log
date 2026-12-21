@@ -1,3 +1,9 @@
+Dec 18 10:00:01 lab-host sshd[1001]: Failed password for git from 192.0.2.77 port 1111 ssh2
+Dec 18 12:30:44 lab-host sshd[1002]: Failed password for git from 192.0.2.77 port 1115 ssh2
+Dec 19 08:15:10 lab-host sshd[1003]: Failed password for git from 192.0.2.77 port 1120 ssh2
+Dec 19 22:40:33 lab-host sshd[1004]: Failed password for git from 192.0.2.77 port 1125 ssh2
+Dec 20 09:05:59 lab-host sshd[1005]: Failed password for git from 192.0.2.77 port 1130 ssh2
+Dec 21 02:55:12 lab-host sshd[1006]: Failed password for git from 192.0.2.77 port 1135 ssh2
 Dec 21 03:12:44 lab-host sshd[2210]: Failed password for root from 203.0.113.10 port 52110 ssh2
 Dec 21 03:12:46 lab-host sshd[2212]: Invalid user admin from 203.0.113.10 port 52112
 Dec 21 03:12:47 lab-host sshd[2212]: Failed password for invalid user admin from 203.0.113.10 port 52112 ssh2
@@ -7,9 +13,11 @@ Dec 21 03:13:03 lab-host sshd[2218]: Invalid user oracle from 203.0.113.10 port 
 Dec 21 03:13:04 lab-host sshd[2218]: Failed password for invalid user oracle from 203.0.113.10 port 52130 ssh2
 Dec 21 03:13:09 lab-host sshd[2220]: Failed password for root from 203.0.113.10 port 52136 ssh2
 Dec 21 03:13:15 lab-host sshd[2222]: Failed password for admin from 203.0.113.10 port 52140 ssh2
+Dec 21 03:13:20 lab-host sshd[2224]: error: maximum authentication attempts exceeded for root from 203.0.113.10 port 52144 ssh2 [preauth]
 Dec 21 03:20:01 lab-host sshd[2230]: Failed password for taylor from 198.51.100.7 port 40000 ssh2
 Dec 21 03:20:09 lab-host sshd[2232]: Failed password for taylor from 198.51.100.7 port 40004 ssh2
 Dec 21 03:20:17 lab-host sshd[2234]: Failed password for taylor from 198.51.100.7 port 40008 ssh2
+Dec 21 03:20:20 lab-host sshd[2236]: Connection closed by authenticating user taylor 198.51.100.7 port 40010 [preauth]
 Dec 21 03:21:15 lab-host sshd[2240]: Accepted password for taylor from 198.51.100.7 port 40022 ssh2
 Dec 21 09:00:02 lab-host sshd[3100]: Failed password for backup from 192.0.2.55 port 33333 ssh2
 Dec 21 09:01:30 lab-host sshd[3101]: Accepted publickey for taylor from 10.0.0.5 port 55555 ssh2
