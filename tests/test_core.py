@@ -199,3 +199,13 @@ def test_html_escapa_conteudo():
     pagina = renderizar_html(dados)
     assert "<b>x</b>" not in pagina
     assert "&lt;b&gt;x&lt;/b&gt;" in pagina
+
+
+def test_parse_portas_do_core():
+    from core.portas import parse_portas
+
+    assert parse_portas("80,22,8000-8002") == [22, 80, 8000, 8001, 8002]
+    assert parse_portas("22,22,20-22") == [20, 21, 22]
+    for spec in ["abc", "70000", "100-50", ""]:
+        with pytest.raises(ValueError):
+            parse_portas(spec)

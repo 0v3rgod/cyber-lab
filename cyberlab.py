@@ -15,10 +15,13 @@ import json
 import sys
 
 from core.config import Config
+from core.engine import Engine
 from core.events import EventManager
 from core.history import Historico
+from core.portas import PORTAS_COMUNS, parse_portas
 from core.reports import gerar_relatorio
 from core.scope import ForaDeEscopo, verificar
+from modules.network_mapper.mapper import comparar, mapear
 
 
 def main() -> int:
@@ -44,6 +47,11 @@ def main() -> int:
 
     p_relatorio = sub.add_parser("relatorio", help="gera relatório JSON + HTML dos eventos e execuções")
     p_relatorio.add_argument("--titulo", default="Relatório cyber-lab")
+
+    p_mapper = sub.add_parser("mapper", help="mapeia hosts, portas e serviços da rede local")
+    p_mapper.add_argument("--hosts", default="127.0.0.1", help="hosts separados por vírgula")
+    p_mapper.add_argument("--ports", default=None, help="portas: '22,80,443' ou '1-1024' (padrão: comuns + 2222)")
+    p_mapper.add_argument("--salvar", default=None, help="arquivo do mapa (padrão: o da configuração)")
 
     args = parser.parse_args()
     config = Config.carregar()
@@ -82,6 +90,50 @@ def main() -> int:
         json_path, html_path = gerar_relatorio(args.titulo, eventos, execucoes, config.resolver(config.relatorios))
         print(f"json: {json_path}")
         print(f"html: {html_path}")
+        return 0
+
+    if args.comando == "mapper":
+        try:
+            portas = parse_portas(args.ports) if args.ports else sorted(set(PORTAS_COMUNS) | {2222})
+        except ValueError as exc:
+            parser.error(str(exc))
+        hosts = [h.strip() for h in args.hosts.split(",") if h.strip()]
+        eventos = EventManager(config.resolver(config.eventos))
+        engine = Engine(config, eventos, historico=Historico(config.resolver(config.historico)))
+        mapa: dict = {}
+        for host in hosts:
+            resultado = engine.executar(
+                "mapper",
+                host,
+                lambda ctx, h=host: mapear(
+                    [h], portas, timeout=config.timeout_padrao, workers=config.workers, eventos=eventos
+                ),
+            )
+            if resultado.ok:
+                mapa.update(resultado.valor)
+        destino = config.resolver(args.salvar or config.mapa)
+        anterior = json.loads(destino.read_text(encoding="utf-8")) if destino.is_file() else {}
+        diferencas = comparar(anterior, mapa)
+        if diferencas["novos_hosts"]:
+            eventos.emitir(
+                "mapper.novo_host",
+                "network_mapper",
+                ",".join(diferencas["novos_hosts"]),
+                severidade="suspeito",
+                hosts=diferencas["novos_hosts"],
+            )
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(json.dumps(mapa, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        for host, servicos in mapa.items():
+            print(f"{host}: {len(servicos)} porta(s) aberta(s)")
+            for porta, servico in servicos.items():
+                banner = f"  {servico['banner']}" if servico["banner"] else ""
+                print(f"  {int(porta):>5}/tcp {servico['nome']}{banner}")
+        if diferencas["novos_hosts"]:
+            print(f"novos hosts: {', '.join(diferencas['novos_hosts'])}")
+        if diferencas["novas_portas"]:
+            print(f"novas portas: {diferencas['novas_portas']}")
+        print(f"mapa salvo em {destino}")
         return 0
 
     caminho = config.resolver(args.arquivo or config.eventos)
