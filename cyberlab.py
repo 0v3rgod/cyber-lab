@@ -21,6 +21,7 @@ from core.history import Historico
 from core.portas import PORTAS_COMUNS, parse_portas
 from core.reports import gerar_relatorio
 from core.scope import ForaDeEscopo, verificar
+from dashboard.app import criar_servidor as criar_dashboard
 from integrations.nmap.nmap_xml import importar as importar_nmap
 from integrations.notifications.ntfy import enviar as enviar_ntfy
 from integrations.suricata.eve import importar as importar_suricata
@@ -65,6 +66,9 @@ def main() -> int:
     p_siem.add_argument("--janela", type=float, default=5.0, help="janela de correlação em minutos (padrão: 5)")
     p_siem.add_argument("--ntfy", default=None, help="URL do tópico ntfy, ex.: https://ntfy.sh/meu-topico")
     p_siem.add_argument("--enviar", action="store_true", help="envia de verdade (padrão: dry-run)")
+
+    p_dashboard = sub.add_parser("dashboard", help="serve o dashboard somente leitura em 127.0.0.1")
+    p_dashboard.add_argument("--porta", type=int, default=None, help="porta (padrão: a da configuração)")
 
     args = parser.parse_args()
     config = Config.carregar()
@@ -175,6 +179,18 @@ def main() -> int:
             print("nenhuma correlação encontrada")
         for item in correlacionados:
             print(f"alerta: {item['alvo']} -> {', '.join(item['tipos'])} ({item['total']} eventos)")
+        return 0
+
+    if args.comando == "dashboard":
+        porta = args.porta or config.dashboard_porta
+        servidor = criar_dashboard("127.0.0.1", porta, config)
+        print(f"dashboard em http://127.0.0.1:{porta} (Ctrl+C para parar)")
+        try:
+            servidor.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            servidor.server_close()
         return 0
 
     caminho = config.resolver(args.arquivo or config.eventos)
