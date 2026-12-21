@@ -12,7 +12,7 @@ go:
 	cd offensive/fastscan && go build -o ../../bin/fastscan .
 
 python-check:
-	python3 -m py_compile offensive/scanner.py defensive/logwatch.py lab/fake_services.py
+	python3 -m py_compile offensive/scanner.py defensive/logwatch.py lab/fake_services.py cyberlab.py core/config.py core/scope.py core/events.py core/log.py core/engine.py
 
 test:
 	@if python3 -c "import pytest" 2>/dev/null; then python3 -m pytest -q; else echo "aviso: pytest não instalado; pulando testes Python (pip install pytest)"; fi
