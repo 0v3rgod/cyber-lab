@@ -14,8 +14,8 @@ testar seus alvos locais e ferramentas defensivas para enxergar o ataque do outr
 
 | Módulo | Linguagem | Papel |
 |---|---|---|
-| `offensive/scanner.py` | Python | scanner de portas TCP com threads, banner grabbing e saída JSON |
-| `offensive/fastscan/` | Go | o mesmo scanner, concorrente e rápido (worker pool) |
+| `modules/network_mapper/` | Python | scanner de portas TCP (wrapper em `offensive/scanner.py`) e mapeador da rede |
+| `offensive/fastscan/` | Go | scanner concorrente e rápido (worker pool) |
 | `defensive/logwatch.py` | Python | analisa logs do sshd e aponta força bruta / login suspeito |
 | `defensive/harden.sh` | Bash | checklist de hardening somente leitura |
 | `defensive/suricata/` | Suricata | regras que detectam os próprios scanners |
@@ -222,7 +222,7 @@ python3 cyberlab.py dashboard --porta 8081         # http://127.0.0.1:8081
 ```
 
 Os scripts em `offensive/` e `defensive/` seguem funcionando e migram para `modules/` nas
-próximas etapas.
+próximas etapas. Guia de aplicações: [docs/APLICACOES.md](docs/APLICACOES.md).
 
 ## Testes e CI
 

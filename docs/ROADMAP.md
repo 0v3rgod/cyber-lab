@@ -160,8 +160,8 @@ Nada é reescrito de uma vez; cada script migra quando o módulo equivalente exi
 
 | Hoje | Vai para | Quando |
 |---|---|---|
-| `offensive/scanner.py` | `modules/network_mapper/` (ou `modules/recon/`) | etapa 4 |
-| `offensive/fastscan/` | `modules/network_mapper/` | etapa 4 |
+| `offensive/scanner.py` | `modules/network_mapper/` | ✅ migrado (wrapper de compatibilidade) |
+| `offensive/fastscan/` | permanece em `offensive/` (Go não usa o núcleo Python) | — |
 | `defensive/logwatch.py` | `modules/log_monitor/` | ✅ migrado (wrapper de compatibilidade) |
 | `defensive/harden.sh` | `modules/hardening/` | depois da 6 |
 | `defensive/suricata/` | `integrations/suricata/` | etapa 5 |
