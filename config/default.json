@@ -15,5 +15,9 @@
   "workers": 100,
   "saida": "out",
   "log": "out/cyberlab.log",
-  "eventos": "out/eventos.jsonl"
+  "eventos": "out/eventos.jsonl",
+  "historico": "out/historico.jsonl",
+  "relatorios": "out/relatorios",
+  "mapa": "out/mapa.json",
+  "dashboard_porta": 8081
 }

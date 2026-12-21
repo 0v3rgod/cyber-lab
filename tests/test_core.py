@@ -147,3 +147,55 @@ def test_correlacao_respeita_janela():
     gerenciador.emitir("b", "m", "1.2.3.4", severidade="suspeito", quando="2026-01-01T10:10:00+00:00")
     assert gerenciador.correlacionar(janela_s=300) == []
     assert len(gerenciador.correlacionar(janela_s=3600)) == 1
+
+
+def test_historico_registra_e_filtra(tmp_path):
+    from core.history import Execucao, Historico, agora
+
+    historico = Historico(tmp_path / "hist.jsonl")
+    base = dict(inicio=agora(), fim=agora(), ip="127.0.0.1", autorizado=True, parametros={}, detalhes={})
+    historico.registrar(Execucao(id="1", modulo="mapper", alvo="127.0.0.1", resultado="ok", **base))
+    historico.registrar(Execucao(id="2", modulo="log_monitor", alvo="203.0.113.10", resultado="ok", **base))
+    assert len(historico.listar()) == 2
+    assert [e.id for e in historico.listar(modulo="mapper")] == ["1"]
+    assert [e.id for e in historico.listar(ultimas=1)] == ["2"]
+
+
+def test_engine_com_historico(tmp_path):
+    from core.history import Historico
+
+    historico = Historico(tmp_path / "hist.jsonl")
+    engine = Engine(config=Config(), eventos=EventManager(), log=configurar("teste-hist", console=False), historico=historico)
+    engine.executar("demo", "127.0.0.1", lambda ctx: "ok")
+    with pytest.raises(ForaDeEscopo):
+        engine.executar("demo", "8.8.8.8", lambda ctx: None)
+    registros = historico.listar()
+    assert [r.resultado for r in registros] == ["ok", "negado"]
+    assert registros[1].ip == ""
+
+
+def test_relatorio_json_e_html(tmp_path):
+    from core.reports import gerar_relatorio, renderizar_html
+
+    eventos = EventManager()
+    eventos.emitir("alerta.forca_bruta", "log_monitor", "203.0.113.10", severidade="alerta", falhas=7)
+    eventos.emitir("tarefa.fim", "mapper", "127.0.0.1")
+    json_path, html_path = gerar_relatorio("Teste <script>", eventos.eventos, [], tmp_path)
+
+    dados = json.loads(json_path.read_text(encoding="utf-8"))
+    assert dados["resumo"]["eventos"] == 2
+    assert dados["resumo"]["suspeitos"] == 1
+
+    pagina = html_path.read_text(encoding="utf-8")
+    assert "Teste &lt;script&gt;" in pagina
+    assert "203.0.113.10" in pagina
+    assert "<table>" in pagina
+
+
+def test_html_escapa_conteudo():
+    from core.reports import renderizar_html
+
+    dados = {"titulo": "<b>x</b>", "gerado_em": "agora", "resumo": {"eventos": 0, "execucoes": 0, "suspeitos": 0}, "eventos": [], "execucoes": []}
+    pagina = renderizar_html(dados)
+    assert "<b>x</b>" not in pagina
+    assert "&lt;b&gt;x&lt;/b&gt;" in pagina

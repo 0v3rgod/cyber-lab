@@ -9,6 +9,7 @@ from typing import Any, Callable
 from . import log as log_mod
 from .config import Config
 from .events import EventManager
+from .history import Execucao, Historico, agora, novo_id
 from .scope import Decisao, ForaDeEscopo, Redes, verificar
 
 
@@ -59,10 +60,40 @@ class Engine:
         config: Config | None = None,
         eventos: EventManager | None = None,
         log=None,
+        historico: Historico | None = None,
     ):
         self.config = config or Config.carregar()
         self.eventos = eventos or EventManager()
+        self.historico = historico
         self.log = log or log_mod.configurar(arquivo=self.config.resolver(self.config.log))
+
+    def _registrar(
+        self,
+        nome: str,
+        alvo: str,
+        ip: str,
+        autorizado: bool,
+        inicio_iso: str,
+        resultado: str,
+        parametros: dict,
+        detalhes: dict,
+    ) -> None:
+        if self.historico is None:
+            return
+        self.historico.registrar(
+            Execucao(
+                id=novo_id(),
+                inicio=inicio_iso,
+                fim=agora(),
+                modulo=nome,
+                alvo=alvo,
+                ip=ip,
+                autorizado=autorizado,
+                resultado=resultado,
+                parametros=parametros,
+                detalhes=detalhes,
+            )
+        )
 
     def executar(
         self,
@@ -73,17 +104,20 @@ class Engine:
         limite: float | None = None,
     ) -> Resultado:
         inicio = time.perf_counter()
+        inicio_iso = agora()
+        espera = self.config.limite_tarefa if limite is None else limite
+        parametros = {"autorizado": autorizado, "limite": espera}
         redes: Redes = self.config.redes_escopo()
         try:
             decisao = verificar(alvo, redes, autorizado)
         except ForaDeEscopo as exc:
+            self._registrar(nome, alvo, "", autorizado, inicio_iso, "negado", parametros, {"motivo": str(exc)})
             self.eventos.emitir("tarefa.negada", nome, alvo, motivo=str(exc))
             self.log.warning("tarefa negada", extra={"dados": {"tarefa": nome, "alvo": alvo, "motivo": str(exc)}})
             raise
 
         ctx = Contexto(nome=nome, alvo=alvo, decisao=decisao, config=self.config, eventos=self.eventos, log=self.log)
         self.eventos.emitir("tarefa.inicio", nome, alvo, ip=decisao.ip, motivo=decisao.motivo)
-        espera = self.config.limite_tarefa if limite is None else limite
 
         caixa: dict[str, Any] = {}
 
@@ -100,15 +134,18 @@ class Engine:
 
         if thread.is_alive():
             ctx.cancelar()
+            self._registrar(nome, alvo, decisao.ip, autorizado, inicio_iso, "timeout", parametros, {"limite": espera})
             self.eventos.emitir("tarefa.timeout", nome, alvo, limite=espera)
             self.log.warning("tarefa cancelada por timeout", extra={"dados": {"tarefa": nome, "alvo": alvo, "limite": espera}})
             return Resultado(nome=nome, alvo=alvo, ip=decisao.ip, ok=False, duracao=duracao, erro=f"timeout de {espera:g}s")
 
         if "erro" in caixa:
             erro = caixa["erro"]
+            self._registrar(nome, alvo, decisao.ip, autorizado, inicio_iso, "erro", parametros, {"erro": str(erro)})
             self.eventos.emitir("tarefa.erro", nome, alvo, erro=str(erro))
             self.log.error("tarefa falhou", extra={"dados": {"tarefa": nome, "alvo": alvo, "erro": str(erro)}})
             return Resultado(nome=nome, alvo=alvo, ip=decisao.ip, ok=False, duracao=duracao, erro=str(erro))
 
+        self._registrar(nome, alvo, decisao.ip, autorizado, inicio_iso, "ok", parametros, {"duracao": round(duracao, 3)})
         self.eventos.emitir("tarefa.fim", nome, alvo, duracao=round(duracao, 3))
         return Resultado(nome=nome, alvo=alvo, ip=decisao.ip, ok=True, duracao=duracao, valor=caixa.get("valor"))

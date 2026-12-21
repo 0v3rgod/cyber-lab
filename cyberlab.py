@@ -16,6 +16,8 @@ import sys
 
 from core.config import Config
 from core.events import EventManager
+from core.history import Historico
+from core.reports import gerar_relatorio
 from core.scope import ForaDeEscopo, verificar
 
 
@@ -35,6 +37,14 @@ def main() -> int:
     p_eventos.add_argument("--tipo", default=None)
     p_eventos.add_argument("--modulo", default=None)
 
+    p_historico = sub.add_parser("historico", help="lista execuções registradas")
+    p_historico.add_argument("--modulo", default=None)
+    p_historico.add_argument("--alvo", default=None)
+    p_historico.add_argument("--ultimas", type=int, default=None)
+
+    p_relatorio = sub.add_parser("relatorio", help="gera relatório JSON + HTML dos eventos e execuções")
+    p_relatorio.add_argument("--titulo", default="Relatório cyber-lab")
+
     args = parser.parse_args()
     config = Config.carregar()
 
@@ -53,6 +63,25 @@ def main() -> int:
             print(f"negado: {exc}", file=sys.stderr)
             return 2
         print(f"ok: {decisao.alvo} ({decisao.ip}) - {decisao.motivo}")
+        return 0
+
+    if args.comando == "historico":
+        execucoes = Historico(config.resolver(config.historico)).listar(
+            modulo=args.modulo, alvo=args.alvo, ultimas=args.ultimas
+        )
+        if not execucoes:
+            print(f"nenhuma execução em {config.resolver(config.historico)}")
+            return 0
+        for execucao in execucoes:
+            print(f"{execucao.id}  {execucao.modulo:<12} {execucao.alvo:<16} {execucao.resultado:<8} {execucao.inicio}")
+        return 0
+
+    if args.comando == "relatorio":
+        eventos = EventManager.carregar(config.resolver(config.eventos)).eventos
+        execucoes = Historico(config.resolver(config.historico)).listar()
+        json_path, html_path = gerar_relatorio(args.titulo, eventos, execucoes, config.resolver(config.relatorios))
+        print(f"json: {json_path}")
+        print(f"html: {html_path}")
         return 0
 
     caminho = config.resolver(args.arquivo or config.eventos)

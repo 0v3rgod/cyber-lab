@@ -41,6 +41,10 @@ class Config:
     saida: str = "out"
     log: str = "out/cyberlab.log"
     eventos: str = "out/eventos.jsonl"
+    historico: str = "out/historico.jsonl"
+    relatorios: str = "out/relatorios"
+    mapa: str = "out/mapa.json"
+    dashboard_porta: int = 8081
 
     def __post_init__(self) -> None:
         self.redes_escopo()  # valida as redes na hora
