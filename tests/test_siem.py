@@ -1,3 +1,5 @@
+import json
+
 from core.events import EventManager
 from integrations.notifications.ntfy import montar_pedido
 from modules.log_monitor.monitor import avaliar, coletar, monitorar
@@ -54,3 +56,52 @@ def test_ntfy_monta_pedido():
     assert url == "https://ntfy.sh/lab"
     assert headers["Title"] == "teste"
     assert corpo == "olá".encode()
+
+
+def test_monitor_cli(tmp_path, capsys, monkeypatch):
+    import sys
+
+    from modules.log_monitor import monitor
+
+    log = tmp_path / "auth.log"
+    log.write_text("\n".join(_falhas(5)) + "\n", encoding="utf-8")
+    eventos = tmp_path / "eventos.jsonl"
+    relatorio = tmp_path / "rel.json"
+    monkeypatch.setattr(sys, "argv", ["monitor.py", str(log), "--eventos", str(eventos), "--json", str(relatorio)])
+
+    assert monitor.main() == 0
+    assert "força bruta" in capsys.readouterr().out
+    assert eventos.read_text(encoding="utf-8").count("\n") == 1
+    assert json.loads(relatorio.read_text(encoding="utf-8"))["ips"]["203.0.113.10"]["falhas"] == 5
+
+
+def test_ntfy_envia():
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from integrations.notifications.ntfy import enviar
+
+    recebido = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            tamanho = int(self.headers.get("Content-Length", "0"))
+            recebido["corpo"] = self.rfile.read(tamanho).decode("utf-8")
+            recebido["titulo"] = self.headers.get("Title")
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, formato, *args):
+            pass
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=servidor.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{servidor.server_address[1]}/topico"
+        assert enviar(url, "olá", titulo="teste") == 200
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        thread.join(timeout=5)
+    assert recebido == {"corpo": "olá", "titulo": "teste"}
